@@ -42,7 +42,7 @@ function classify(files: string): string {
 describe('pull-request CI scope', () => {
   test('pushes, schedules and manual runs keep every Bun version on every native target', () => {
     const full = nativeCells('full');
-    expect(full.native).toHaveLength(12);
+    expect(full.native).toHaveLength(8);
     expect(full.musl).toHaveLength(4);
     expect(full.console).toHaveLength(4);
     expect(full.dotnet).toHaveLength(4);
@@ -51,7 +51,7 @@ describe('pull-request CI scope', () => {
 
   test('a pull request touching native paths runs every target on the primary Bun version', () => {
     const primary = nativeCells('primary');
-    expect(primary.native.sort()).toEqual(['darwin-arm64', 'darwin-x64', 'linux-arm64-glibc', 'linux-x64-glibc', 'win32-arm64', 'win32-x64'].map(target => `1.4.3/${target}`));
+    expect(primary.native.sort()).toEqual(['linux-arm64-glibc', 'linux-x64-glibc', 'win32-arm64', 'win32-x64'].map(target => `1.4.3/${target}`));
     expect(primary.musl).toEqual(['1.4.3/linux-x64-musl', '1.4.3/linux-arm64-musl']);
     expect(primary.console).toEqual(['windows-2022/1.4.3', 'windows-11-arm/1.4.3']);
     expect(primary.dotnet).toEqual(['windows-2022/1.4.3', 'windows-11-arm/1.4.3']);
@@ -162,7 +162,7 @@ esac
       }
       expect(push.filter(cell => cell.split('/').includes(MINIMUM_BUN_VERSION)).length).toBe(push.length / 2);
     }
-    expect(cells(security, { github: { event_name: 'pull_request' }, inputs: {} })).toHaveLength(6);
+    expect(cells(security, { github: { event_name: 'pull_request' }, inputs: {} })).toHaveLength(4);
   });
 
   // Every event-conditional behavior in a test workflow is classified beside
@@ -173,7 +173,7 @@ esac
     const conditional = /github\.event_name|github\.event\.(?:pull_request|merge_group|action)|inputs\.scope|"\$EVENT"|\$EVENT\b/;
     const dispatchMode = /github\.event_name\s*(?:!=|==)\s*'workflow_dispatch'/g;
     const unclassified: string[] = [];
-    for (const name of ['test', 'stress', 'persistence-validation', 'native-locks', 'e2e', 'heavy-tests', 'macos-validation', 'scale-tier', 'semgrep']) {
+    for (const name of ['test', 'stress', 'persistence-validation', 'native-locks', 'e2e', 'heavy-tests', 'scale-tier', 'semgrep']) {
       const lines = readFileSync(join(root, '.github/workflows', `${name}.yml`), 'utf8').split('\n');
       // Blocks: each job (from the comments directly above its key to the next job) and the top-level preamble.
       const starts = lines.flatMap((line, i) => (/^  [\w-]+:\s*$/.test(line) && lines.slice(0, i).some(l => l === 'jobs:') ? [i] : []));
@@ -196,7 +196,7 @@ esac
     expect(readFileSync(join(root, 'docs/TESTING.md'), 'utf8')).toContain('### Event parity');
     const docs = readFileSync(join(root, 'docs/ci-event-parity.md'), 'utf8');
     const section = docs.slice(docs.indexOf('## Classification'), docs.indexOf('## Dependency-audit rule'));
-    for (const name of ['test', 'stress', 'persistence-validation', 'native-locks', 'e2e', 'heavy-tests', 'macos-validation', 'scale-tier', 'semgrep', 'osv-scanner', 'nightly-watch']) {
+    for (const name of ['test', 'stress', 'persistence-validation', 'native-locks', 'e2e', 'heavy-tests', 'scale-tier', 'semgrep', 'osv-scanner', 'nightly-watch']) {
       expect(section, name).toContain(`${name}.yml`);
     }
     expect(docs).toContain('## Dependency-audit rule');
@@ -215,7 +215,7 @@ esac
   test('every single-version Bun pin matches the primary, and matrices keep the oldest supported version', () => {
     const primary = '1.4.3';
     const read = (path: string) => readFileSync(join(root, path), 'utf8');
-    const workflows = ['test', 'e2e', 'heavy-tests', 'macos-validation', 'persistence-validation', 'release', 'native-locks']
+    const workflows = ['test', 'e2e', 'heavy-tests', 'persistence-validation', 'release', 'native-locks']
       .map(name => read(`.github/workflows/${name}.yml`)).join('\n');
     const pinned = [...workflows.matchAll(/bun-version:\s*(\S+)/g)].map(match => match[1]).filter(value => !value.startsWith('$'));
     expect(pinned.length).toBeGreaterThan(30);

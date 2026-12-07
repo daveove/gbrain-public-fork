@@ -63,7 +63,7 @@ every test skips on this platform, skips without an unavailable secret
 (including a credentialed external-service URL no CI job holds, such as
 `GBRAIN_SUPAVISOR_URL`), or
 skips without a prerequisite its owning job in `heavy-tests.yml`,
-`native-locks.yml` or `macos-validation.yml` installs, or skips without the
+`native-locks.yml` installs, or skips without the
 PgBouncer fixture (`GBRAIN_PGBOUNCER_URL`) that a workflow step setting
 `GBRAIN_CI_REQUIRE_PGBOUNCER` runs it with, is listed as not stressed with that
 reason; any other run with zero executed tests fails.

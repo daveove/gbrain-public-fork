@@ -345,13 +345,13 @@ abort/lock loss, and successful warning-only controls.
 
 ### Native-matrix publication and managed writers
 
-The glibc Linux, macOS and Windows matrix also runs
+The glibc Linux and Windows matrix also runs
 `persistence-publication-native.serial.test.ts`,
 `persistence-git-publication.test.ts`,
 `persistence-sync-origin-native.test.ts` and
 `backup-portability-native.serial.test.ts` in separate Bun processes. These
 exercise real Git publication, historical source origins and backup restoration
-with fresh-process reopen. macOS and Windows set
+with fresh-process reopen. Windows sets
 `GBRAIN_TEST_REQUIRE_CASE_INSENSITIVE=1`; a case-sensitive fixture must fail
 rather than silently skip the publication regression. Inspect executed test
 counts before claiming native coverage; a configured lane alone is not evidence.

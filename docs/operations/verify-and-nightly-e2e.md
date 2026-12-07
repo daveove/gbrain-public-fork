@@ -38,16 +38,9 @@ same. If tsc reaches the ceiling, find what grew the program (the
 
 ## macOS typecheck cap
 
-The macOS 26 validation job (`macos-validation.yml`) runs every verify
-check, typecheck included, with `GBRAIN_VERIFY_TIMEOUT: '240'`. A cold tsc
-takes 110-142 s alone on the 3-core arm64 runner (no swap, memory 57-76%
-free) and 121-167 s inside verify, past the 120 s per-check cap that every
-other runner keeps. 240 s is about 1.4x the slowest measured run. A day-old
-incremental cache does not help: one edit to a widely imported file costs a
-124 s recheck. `test/scripts/run-verify-parallel.test.ts` pins that only this
-workflow sets `GBRAIN_VERIFY_TIMEOUT` and that `test.yml`'s Linux verify job
-keeps the 120 s default. If a check passes 240 s here, find what grew before
-raising it again.
+The [local Pollux validation script](../TESTING.md#local-macos-validation-on-pollux)
+runs every verify check, including typecheck, under the system Bash with two
+workers and a 240 s per-check cap. CI uses the default 120 s cap.
 
 ## Full-corpus report states
 

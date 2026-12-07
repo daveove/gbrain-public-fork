@@ -45,9 +45,8 @@ and prints it. In CI, each red job's step summary lists the failing tests with a
 ## CI runner capacity
 
 This public fork uses standard GitHub-hosted runners. Linux jobs use
-`ubuntu-latest`; native ARM64 jobs use `ubuntu-24.04-arm`. macOS and Windows
-matrices retain their platform-specific runners. Release building and publishing
-stay unchanged. The pinned upstream OSV workflow owns its runner selection.
+`ubuntu-latest`; native ARM64 jobs use `ubuntu-24.04-arm`. Windows matrices
+retain their platform-specific runners. The pinned upstream OSV workflow owns its runner selection.
 
 Standard GitHub-hosted runners in public repositories do not consume included
 Actions minutes. This policy does not cover larger runners or paid model calls.
@@ -520,7 +519,7 @@ above, and each E2E file keeps a PGLite arm in the unit lane.
 
 ### Native writer locks
 
-Native lock tests, the eight-target `native-locks.yml` matrix, compiled smokes and the OpenClaw native-host
+Native lock tests, the six-target `native-locks.yml` matrix, compiled smokes and the OpenClaw native-host
 fixture are described in [native/locks/README.md](../native/locks/README.md#tests-and-ci).
 
 ### Datastore shutdown and lease ownership
@@ -618,26 +617,26 @@ survives test preloads.
 `scripts/pglite-checkpoint-harness/` reproduces the large-store PGLite checkpoint freeze outside PR CI;
 usage and flags are in its [README](../scripts/pglite-checkpoint-harness/README.md).
 
-### macOS 26 validation (`macos-validation`)
+### Local macOS validation on Pollux
 
-`.github/workflows/macos-validation.yml` runs on a GitHub-hosted `macos-26`
-runner nightly, on manual dispatch, and on pull requests that carry the
-`macos-validation` label. It uses no secrets and has a 90-minute cap. It checks
-the device-identity re-stamp (#5604) on real APFS (the step first asserts an
-APFS volume with a non-zero birth time and inode; the device-number change
-itself stays simulated because a runner never reboots), runs the PGLite checkpoint
-harness on a store of at least 2 GiB with the WAL-bound assertion
-(#5449), and verifies the latest published signed `darwin-arm64` release
-binary with `codesign --verify --strict` and `--version` against its release
-tag (#5286). It also runs the bash 3.2 parse guard under the
-runner's `/bin/bash`, then `bun run verify` (#5810), so a script or guard that
-only works under bash 4 or later fails there. Maintainers with triage or write access apply the label; an
-outside contributor whose change touches macOS-specific persistence, locking
-or release code asks for it in the pull request. Scheduled and dispatched runs
-use the default branch's workflow file, so the label is the way to get this
-evidence for a change before it merges. `test.yml`'s security matrix,
-`release.yml`'s darwin build and `native-locks.yml`'s darwin cells pin
-`macos-26` / `macos-26-intel` rather than `macos-latest`.
+Run macOS checks locally on Pollux, the fleet Mac (DAV-8574). GitHub-hosted
+macOS capacity is reserved for the Darwin release build.
+
+From a checkout on Pollux with Bun 1.4.3, Node.js, Xcode Command Line Tools, and frozen dependencies
+(`bun install --frozen-lockfile --ignore-scripts`), run:
+
+```sh
+scripts/macos-validation-local.sh vVERSION /path/to/gbrain-darwin-arm64
+```
+
+Pass the published binary and its matching release tag, already available on
+disk. The script compiles the native-lock ABI check against the Darwin SDK,
+checks real APFS device identity (#5604), runs the PGLite
+checkpoint harness against a store of at least 2 GiB (#5449), verifies the
+binary signature and version (#5286), and runs the Bash 3.2 parse guard and
+`bun run verify` under `/bin/bash` (#5810). Allow several GiB of scratch space
+and up to an hour for the checkpoint harness alone. The script prints and
+retains the scratch directory and harness receipt for inspection.
 
 ### Keeping CI partitions balanced
 
@@ -1047,7 +1046,7 @@ The guard checks parsing only. It is not in `bun run verify`, which must not
 need Docker. The `test.yml` verify job runs it with `GBRAIN_TEST_BASH32_REQUIRE=1`
 together with `test/scripts/check-bash32.test.ts`, whose real-parser cases
 feed it the `test/fixtures/guards/check-bash32.sh/{bad,good}` trees. The
-macOS 26 job runs it under `/bin/bash` and then runs `bun run verify` there,
+local Pollux script runs it under `/bin/bash` and then runs `bun run verify` there,
 which covers bash-4 runtime features the parser cannot see.
 
 ### Placeholder assertions

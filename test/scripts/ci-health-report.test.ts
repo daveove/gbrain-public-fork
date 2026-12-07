@@ -139,7 +139,7 @@ describe('ci-health-report', () => {
     const body = renderHealth(data);
     expect(body).toContain('| test.yml | push to master | 19 | 16 (84%) | 1 | 1 / 1 / 1 | 1 of 20 cancelled; 20 of 20 completed |');
     expect(body).toContain('Exit criterion missed: master Test push runs at 84% (target 95%)');
-    expect(body).toContain('**Nightly-watch residual:** 9 skipped watch runs; 8 watched-workflow runs on master outside the schedule and push allowlist');
+    expect(body).toContain('**Nightly-watch residual:** 9 skipped watch runs; 7 watched-workflow runs on master outside the schedule and push allowlist');
   });
 
   test('master-red first response: an allowlisted comment or the first linked PR from anyone; bot comments never count', async () => {

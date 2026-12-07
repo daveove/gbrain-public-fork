@@ -61,17 +61,17 @@ jobs:
 
   native:
     name: ${{ matrix.target }} / Bun ${{ matrix.bun }}
-    runs-on: ${{ fromJSON('{"linux-x64-glibc":"ubuntu-latest","linux-arm64-glibc":"ubuntu-24.04-arm","darwin-arm64":"macos-26","darwin-x64":"macos-26-intel","win32-x64":"windows-2022","win32-arm64":"windows-11-arm"}')[matrix.target] }}
+    runs-on: ${{ fromJSON('{"linux-x64-glibc":"ubuntu-latest","linux-arm64-glibc":"ubuntu-24.04-arm","win32-x64":"windows-2022","win32-arm64":"windows-11-arm"}')[matrix.target] }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         bun: ['1.4.0', '1.4.3']
-        target: [linux-x64-glibc, linux-arm64-glibc, darwin-arm64, darwin-x64, win32-x64, win32-arm64]
+        target: [linux-x64-glibc, linux-arm64-glibc, win32-x64, win32-arm64]
         # Pull requests: primary Bun on every target (native paths changed) or
         # the Linux x64 glibc smoke cell. Runners map from the target above.
         # Named exception: PR scope reduction, covered by scope=full runs (docs/TESTING.md#event-parity).
-        exclude: ${{ fromJSON(inputs.scope == 'full' && '[]' || inputs.scope == 'primary' && '[{"bun":"1.4.0"}]' || '[{"bun":"1.4.0"},{"target":"linux-arm64-glibc"},{"target":"darwin-arm64"},{"target":"darwin-x64"},{"target":"win32-x64"},{"target":"win32-arm64"}]') }}
+        exclude: ${{ fromJSON(inputs.scope == 'full' && '[]' || inputs.scope == 'primary' && '[{"bun":"1.4.0"}]' || '[{"bun":"1.4.0"},{"target":"linux-arm64-glibc"},{"target":"win32-x64"},{"target":"win32-arm64"}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
@@ -90,9 +90,6 @@ jobs:
       - run: bun scripts/native/setup-toolchain.ts --dir "${{ runner.temp }}/gbrain-zig" --github-path
       - run: bun scripts/native/build.ts --target ${{ matrix.target }} --output "${{ runner.temp }}/native-rebuilt"
       - run: bun scripts/native/verify.ts --rebuilt "${{ runner.temp }}/native-rebuilt"
-      - name: Verify Darwin ABI against the native SDK
-        if: runner.os == 'macOS'
-        run: cc -std=c11 native/locks/abi-check.c -o "${{ runner.temp }}/native-abi-check"
       - run: bun test --timeout=60000 test/native-lock.test.ts test/pglite-lock.test.ts test/local-ipc-path.test.ts
       - run: bun scripts/native/compiled-smoke.ts
       - name: Verify native data-safety contracts
@@ -109,14 +106,11 @@ jobs:
           bun --no-env-file test --timeout=180000 test/export-publication-native.test.ts || status=1
           bun --no-env-file test --timeout=180000 test/native-export-publication.test.ts || status=1
           exit "$status"
-      - name: Build the published CLI platforms and verify persistent writes
-        if: matrix.target == 'linux-x64-glibc' || matrix.target == 'darwin-arm64'
+      - name: Build the Linux release CLI and verify persistent writes
+        if: matrix.target == 'linux-x64-glibc'
         timeout-minutes: 8
         run: |
           bun build --compile --no-compile-autoload-bunfig --outfile bin/gbrain-native-validation src/cli.ts
-          if [ "${{ runner.os }}" = "macOS" ] && [ "${{ matrix.bun }}" = "1.4.3" ]; then
-            codesign --verify --strict --verbose=2 bin/gbrain-native-validation
-          fi
           bun scripts/native/compiled-smoke.ts --binary bin/gbrain-native-validation
           bun scripts/native/cli-persistence-smoke.ts --binary bin/gbrain-native-validation
 

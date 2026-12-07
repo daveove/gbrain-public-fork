@@ -18,8 +18,8 @@
 # turns that into exit 2.
 #
 # Run: bun run check:bash32
-# Wired into CI by test.yml (verify job) and macos-validation.yml; not in
-# `bun run verify`, which must not need Docker.
+# Wired into CI by test.yml (verify job) and the local Pollux validation script.
+# It is outside `bun run verify`, which must not need Docker.
 # Seams: GBRAIN_GUARD_ROOT scans a fixture tree with find instead of
 # git ls-files; GBRAIN_BASH32_DOCKER names the docker CLI.
 
