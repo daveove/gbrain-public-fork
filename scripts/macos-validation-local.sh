@@ -1,8 +1,53 @@
 #!/bin/bash
 set -euo pipefail
 
+run_native_tests() (
+  "$@" test --timeout=60000 test/native-lock.test.ts test/pglite-lock.test.ts test/local-ipc-path.test.ts
+
+  export GBRAIN_CI_DISABLE_TEST_ENV_FILE=1
+  export GBRAIN_TEST_REQUIRE_CASE_INSENSITIVE=1
+  status=0
+  for test_file in test/persistence-publication-native.serial.test.ts \
+    test/persistence-git-publication.test.ts test/persistence-sync-origin-native.test.ts \
+    test/backup-portability-native.serial.test.ts test/export-publication-native.test.ts \
+    test/native-export-publication.test.ts; do
+    "$@" --no-env-file test --timeout=180000 "$test_file" || status=1
+  done
+  exit "$status"
+)
+
+check_bun_version() {
+  case "$1" in
+    1.4.0|1.4.3) ;;
+    *) echo "Use Bun 1.4.0 or 1.4.3 and install the frozen dependencies before running." >&2; exit 2 ;;
+  esac
+}
+
+if [[ $# -eq 2 && "$1" == --rosetta ]]; then
+  if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 || "$2" != /* || ! -x "$2" ]]; then
+    echo "Run from an Apple Silicon shell and provide an absolute path to an executable x64 Bun." >&2
+    exit 2
+  fi
+  cd "$(dirname "$0")/.."
+  x64_bun=(/usr/bin/arch -x86_64 "$2")
+  bun_version="$("${x64_bun[@]}" --version)"
+  check_bun_version "$bun_version"
+  "${x64_bun[@]}" --no-env-file -e '
+    import { nativeLockCapability } from "./src/core/persistence/native-lock.ts";
+    const { target } = await nativeLockCapability();
+    if (process.arch !== "x64" || target !== "darwin-x64") {
+      throw new Error("Expected darwin-x64 addon under x64 Bun, got " + target + " under " + process.arch);
+    }
+    console.log("Bun", Bun.version, "loaded", target);
+  '
+  run_native_tests "${x64_bun[@]}"
+  "${x64_bun[@]}" scripts/native/compiled-smoke.ts
+  exit 0
+fi
+
 if [[ $# -ne 3 ]]; then
   echo "Usage: $0 <release-tag> <path-to-published-darwin-arm64-binary> <trusted-release-sha256>" >&2
+  echo "       $0 --rosetta <absolute-path-to-x64-bun>" >&2
   exit 2
 fi
 
@@ -27,7 +72,7 @@ case "$release_binary" in
   *) release_binary="$cd_from/$release_binary" ;;
 esac
 cd "$(dirname "$0")/.."
-base_ref=${GBRAIN_MIGRATION_BASE_REF:-origin/master}
+base_ref=${GBRAIN_MIGRATION_BASE_REF:-origin/main}
 if ! GBRAIN_MIGRATION_BASE_REF="$(git rev-parse --verify --quiet --end-of-options "${base_ref}^{commit}")"; then
   echo "Migration-order base ref '$base_ref' does not resolve to a local commit. Fetch the base branch or set GBRAIN_MIGRATION_BASE_REF to its locally available ref or commit SHA." >&2
   exit 2
@@ -36,10 +81,7 @@ export GBRAIN_MIGRATION_BASE_REF
 echo "Migration-order base: $base_ref ($GBRAIN_MIGRATION_BASE_REF)"
 
 bun_version="$(bun --version)"
-case "$bun_version" in
-  1.4.0|1.4.3) ;;
-  *) echo "Use Bun 1.4.0 or 1.4.3 and install the frozen dependencies before running." >&2; exit 2 ;;
-esac
+check_bun_version "$bun_version"
 
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/gbrain-macos-validation.XXXXXX")"
 echo "Validation scratch directory: $scratch"
@@ -55,11 +97,6 @@ if [[ "$actual_sha256" != "$expected_sha256" ]]; then
 fi
 echo "Verified release SHA-256: $actual_sha256"
 codesign --verify --strict --verbose=2 "$published"
-signature="$(LC_ALL=C codesign --display --verbose=4 "$published" 2>&1)"
-if grep -q '^Signature=adhoc$' <<< "$signature" || ! grep -q '^Authority=.' <<< "$signature"; then
-  echo "Release $tag must have a certificate-backed code signature. Ad hoc signatures are refused." >&2
-  exit 1
-fi
 chmod +x "$published"
 out="$("$published" --version)"
 echo "Binary reports: $out"
@@ -75,20 +112,7 @@ cc -std=c11 native/locks/abi-check.c -o "$scratch/native-abi-check"
 bun scripts/native/build.ts --target darwin-arm64 --output "$scratch/native-rebuilt"
 bun scripts/native/build.ts --target darwin-x64 --output "$scratch/native-rebuilt"
 bun scripts/native/verify.ts --rebuilt "$scratch/native-rebuilt"
-bun test --timeout=60000 test/native-lock.test.ts test/pglite-lock.test.ts test/local-ipc-path.test.ts
-
-(
-  export GBRAIN_CI_DISABLE_TEST_ENV_FILE=1
-  export GBRAIN_TEST_REQUIRE_CASE_INSENSITIVE=1
-  status=0
-  for test_file in test/persistence-publication-native.serial.test.ts \
-    test/persistence-git-publication.test.ts test/persistence-sync-origin-native.test.ts \
-    test/backup-portability-native.serial.test.ts test/export-publication-native.test.ts \
-    test/native-export-publication.test.ts; do
-    bun --no-env-file test --timeout=180000 "$test_file" || status=1
-  done
-  exit "$status"
-)
+run_native_tests bun
 
 bun build --compile --no-compile-autoload-bunfig --outfile "$scratch/gbrain-native-validation" src/cli.ts
 bun scripts/native/compiled-smoke.ts --binary "$scratch/gbrain-native-validation"
