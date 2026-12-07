@@ -347,7 +347,7 @@ export interface FileResult {
 }
 
 /** Workflows whose dedicated jobs provide prerequisites (agent binaries, native targets) the stress shards lack. */
-const OWNING_WORKFLOWS = ['heavy-tests.yml', 'native-locks.yml', 'macos-validation.yml'];
+const OWNING_WORKFLOWS = ['heavy-tests.yml', 'native-locks.yml'];
 
 /** Credentialed URLs of external services (a live Supabase Supavisor pooler) that no CI job provides: a secret by another name. */
 const EXTERNAL_SERVICE_URLS = ['GBRAIN_SUPAVISOR_URL'];

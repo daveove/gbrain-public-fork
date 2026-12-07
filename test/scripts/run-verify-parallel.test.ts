@@ -75,7 +75,7 @@ describe("guard registration ⇒ execution coverage", () => {
     "check-admin-embedded.sh":
       "duplicates check:admin-build's vite+tsc build; embed freshness covered there",
     "check-bash32.sh":
-      "needs Docker or a native bash 3.2: runs as a test.yml verify-job step (bash:3.2 image) and in macos-validation.yml (/bin/bash), never in verify",
+      "needs Docker or a native bash 3.2: runs as a test.yml verify-job step (bash:3.2 image) and in the local Pollux validation script (/bin/bash), never in verify",
     "check-changelog-pr.mjs":
       "runs in .github/workflows/changelog.yml with PR base/head refs; local verify has no PR context; isolated Git fixtures in test/scripts/changelog-fragments.test.ts",
     "check-test-discriminates.sh":
@@ -388,13 +388,11 @@ exit 0
     }
   }, 60_000);
 
-  it("typecheck runs on every platform: only the macOS 26 workflow raises the per-check cap, Linux keeps 120 s (#6056)", () => {
+  it("typecheck runs on every platform: local Pollux validation raises the per-check cap, CI keeps 120 s (#6056)", () => {
     const workflows = readdirSync(".github/workflows").filter((f) => /\.ya?ml$/.test(f));
     const read = (f: string) => readFileSync(join(".github/workflows", f), "utf8");
-    expect(workflows.filter((f) => read(f).includes("GBRAIN_VERIFY_TIMEOUT"))).toEqual(["macos-validation.yml"]);
-    const mac = read("macos-validation.yml");
-    expect(mac).toMatch(/^\s+runs-on: macos-26$/m);
-    expect(mac).toMatch(/^\s+GBRAIN_VERIFY_TIMEOUT: '240'$/m);
+    expect(workflows.filter((f) => read(f).includes("GBRAIN_VERIFY_TIMEOUT"))).toEqual([]);
+    expect(readFileSync("scripts/macos-validation-local.sh", "utf8")).toMatch(/^export GBRAIN_VERIFY_TIMEOUT=240$/m);
     for (const f of workflows) expect(read(f)).not.toContain("TYPECHECK_COVERED_BY");
     expect(readFileSync(SCRIPT, "utf8")).not.toContain("TYPECHECK_COVERED_BY");
     expect(readFileSync(SCRIPT, "utf8")).toContain('TIMEOUT="${GBRAIN_VERIFY_TIMEOUT:-120}"');

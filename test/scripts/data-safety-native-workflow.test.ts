@@ -126,7 +126,7 @@ describe('data-safety native CI coverage', () => {
     const job = workflow.jobs.native;
     expect(job.strategy.matrix.target).toContain('win32-x64');
     expect(job.strategy.matrix.target).toContain('win32-arm64');
-    expect(job.strategy.matrix.target).toContain('darwin-arm64');
+    expect(job.strategy.matrix.target).toContain('linux-arm64-glibc');
     expect(job.strategy.matrix.target).toContain('linux-x64-glibc');
     const step = job.steps.find(entry => entry.name === 'Verify native data-safety contracts');
     expect(step).toBeDefined();

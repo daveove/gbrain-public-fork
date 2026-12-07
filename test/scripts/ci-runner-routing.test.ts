@@ -78,7 +78,7 @@ describe('CI runner routing', () => {
 
   test('security matrix labels and native platform coverage retain their identities', () => {
     const security = load('test.yml').jobs['security-regressions'];
-    expect(security.strategy!.matrix.os).toEqual(['ubuntu-latest', 'macos-26', 'windows-latest']);
+    expect(security.strategy!.matrix.os).toEqual(['ubuntu-latest', 'windows-latest']);
     for (const os of security.strategy!.matrix.os!) {
       const expression = security['runs-on']!.replace(/^\$\{\{\s*|\s*\}\}$/g, '');
       expect(runInNewContext(expression, { matrix: { os } }, { timeout: 100 })).toBe(os);
@@ -87,8 +87,6 @@ describe('CI runner routing', () => {
     expect(targetRunners(native.jobs.native)).toEqual({
       'linux-x64-glibc': hosted,
       'linux-arm64-glibc': hostedArm,
-      'darwin-arm64': 'macos-26',
-      'darwin-x64': 'macos-26-intel',
       'win32-x64': 'windows-2022',
       'win32-arm64': 'windows-11-arm',
     });
@@ -97,15 +95,12 @@ describe('CI runner routing', () => {
     expect(native.jobs.musl.strategy!.matrix.target).toEqual(['linux-x64-musl', 'linux-arm64-musl']);
   });
 
-  test('macOS 26 validation is pinned, time-boxed, label-gated on pull requests and uses no secrets', () => {
-    const text = readFileSync(join(root, '.github/workflows/macos-validation.yml'), 'utf8');
-    const workflow = loadYaml(text) as { on: Record<string, unknown>; jobs: Record<string, Job & { 'timeout-minutes'?: number; if?: string }> };
-    expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'schedule', 'workflow_dispatch']);
-    const job = workflow.jobs['macos-26']!;
-    expect(job['runs-on']).toBe('macos-26');
-    expect(job['timeout-minutes']).toBeGreaterThan(0);
-    expect(job.if).toContain("contains(github.event.pull_request.labels.*.name, 'macos-validation')");
-    expect(text).not.toMatch(/\$\{\{[^}]*secrets\./);
+  test('only the release workflow uses GitHub-hosted macOS runners', () => {
+    const dir = join(root, '.github/workflows');
+    const workflows = readdirSync(dir).filter(file => /\.ya?ml$/.test(file));
+    expect(workflows.filter(file => /\bmacos-(?:latest|\d+(?:-intel)?)\b/.test(
+      readFileSync(join(dir, file), 'utf8'),
+    ))).toEqual(['release.yml']);
   });
 
   test('status, planning, coverage, actionlint and Semgrep jobs use GitHub-hosted runners', () => {

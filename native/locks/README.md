@@ -48,8 +48,8 @@ also requires the selected Bun version's own platform minimums.
 Node-API headers and their upstream license are vendored from Node
 v22.15.0. `darwin-abi.h` declares the narrow public Darwin LP64 ABI needed
 for SDK-free cross-compilation, with constants/layout checked against Apple
-XNU tag `xnu-11215.81.4`; macOS CI compiles `abi-check.c` against the actual
-SDK. The x86_64 `fstat$INODE64` symbol and arm64 `fstat` symbol are distinct.
+XNU tag `xnu-11215.81.4`; the [local Pollux validation script](../../docs/TESTING.md#local-macos-validation-on-pollux)
+compiles `abi-check.c` against the actual SDK. The x86_64 `fstat$INODE64` symbol and arm64 `fstat` symbol are distinct.
 No Apple SDK is redistributed. Windows resolves its used Node-API symbols
 from the running executable through `windows-napi.h`, including renamed
 compiled CLIs. It never loads a separate `node.exe`. A process-wide once
@@ -144,7 +144,11 @@ The manifest hashes every addon plus the build inputs, compiler recipe and
 toolchain metadata. Commit source, all eight regenerated binaries and the
 manifest together. Builds fix the source timestamp, macOS install name and
 Linux build ID behavior to permit byte-for-byte comparison across output
-directories. CI rebuilds each target on its platform and compares bytes.
+directories. CI rebuilds and byte-compares the Linux and Windows targets on
+their respective platforms. The [local Pollux validation
+script](../../docs/TESTING.md#local-macos-validation-on-pollux) rebuilds and
+byte-compares both Darwin targets on Apple Silicon, where it also runs the
+Darwin SDK ABI check and arm64 runtime tests.
 
 ## Runtime validation
 
@@ -152,7 +156,7 @@ directories. CI rebuilds each target on its platform and compares bytes.
 retained-inode checks, cancellation, deadline cleanup, live-holder staleness,
 SIGKILL recovery, and fail-closed missing-addon/invalid-path cases.
 `test/scripts/native-lock-prebuilds.test.ts` proves source/binary tampering
-fails verification and checks that the required CI matrix covers all twenty-four
+fails verification and checks that the required CI matrix covers all twelve Linux and Windows
 target/runtime pairs. Native CI also runs the tests in native musl userspace.
 
 `bun scripts/native/compiled-smoke.ts` builds a focused executable importing
@@ -176,8 +180,8 @@ loads repository TypeScript or adjacent native files to satisfy the executable.
 checks real process exclusion, crash handoff, retained files, cancellation,
 missing-addon failure and source/binary manifest integrity. Tests use isolated
 temporary paths and never open an operator datastore. The required
-`native-locks.yml` lane rebuilds and executes all eight OS/architecture/libc
-targets on Bun 1.4.0 and 1.4.3, including native musl Docker userspace.
+`native-locks.yml` lane rebuilds and executes six Linux and Windows
+OS/architecture/libc targets on Bun 1.4.0 and 1.4.3, including native musl Docker userspace.
 Every pair also runs `bun scripts/native/compiled-smoke.ts` to prove compiled
 process locking. Release CI verifies the shipped CLI embeds the matching
 addon and runs the compiled smoke on its two release platforms. Rebuild

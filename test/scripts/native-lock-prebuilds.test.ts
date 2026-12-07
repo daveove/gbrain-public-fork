@@ -65,7 +65,7 @@ describe('native lock distribution integrity', () => {
     }
   });
 
-  test('required CI executes every declared target at both supported Bun versions', () => {
+  test('required CI executes every Linux and Windows target at both supported Bun versions', () => {
     type NativeJob = {
       'runs-on': string;
       strategy: { matrix: { bun: string[]; target: string[] } };
@@ -108,7 +108,8 @@ describe('native lock distribution integrity', () => {
       }
     }
     expect(pairs.sort()).toEqual(Object.keys(manifest.artifacts)
+      .filter(target => !target.startsWith('darwin-'))
       .flatMap(target => ['1.4.0', '1.4.3'].map(bun => `${target}/${bun}`)).sort());
-    expect(new Set(pairs).size).toBe(16);
+    expect(new Set(pairs).size).toBe(12);
   });
 });
