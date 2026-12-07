@@ -622,21 +622,49 @@ usage and flags are in its [README](../scripts/pglite-checkpoint-harness/README.
 Run macOS checks locally on Pollux, the fleet Mac (DAV-8574). GitHub-hosted
 macOS capacity is reserved for the Darwin release build.
 
-From a checkout on Pollux with Bun 1.4.3, Node.js, Xcode Command Line Tools, and frozen dependencies
-(`bun install --frozen-lockfile --ignore-scripts`), run:
+Use Node.js, Xcode Command Line Tools, and frozen dependencies
+(`bun install --frozen-lockfile --ignore-scripts`). Use Bun 1.4.3 for the
+primary run and repeat with Bun 1.4.0 for coverage of both supported versions.
+Put the pinned Zig 0.14.1 compiler on `PATH` or set `ZIG` to its absolute path.
+Prepare it with `bun scripts/native/setup-toolchain.ts --dir .context/native-toolchain`,
+which checks the pinned compiler archive digest.
+
+The migration-order check needs the PR's base commit locally. It defaults to
+`origin/master`. If that is the base branch, populate it while online with
+`git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master`.
+For another base, set `GBRAIN_MIGRATION_BASE_REF` to its local ref or commit SHA.
+Validation exits before running checks if the base cannot be resolved.
+
+From the intended repository's GitHub release metadata, record the `digest`
+for the `gbrain-darwin-arm64` asset of the exact tag being tested. For example,
+on a connected machine:
 
 ```sh
-scripts/macos-validation-local.sh vVERSION /path/to/gbrain-darwin-arm64
+gh api "repos/daveove/gbrain/releases/tags/$tag" \
+  --jq '.assets[] | select(.name == "gbrain-darwin-arm64") | .digest'
 ```
 
-Pass the published binary and its matching release tag, already available on
-disk. The script compiles the native-lock ABI check against the Darwin SDK,
-checks real APFS device identity (#5604), runs the PGLite
-checkpoint harness against a store of at least 2 GiB (#5449), verifies the
-binary signature and version (#5286), and runs the Bash 3.2 parse guard and
-`bun run verify` under `/bin/bash` (#5810). Allow several GiB of scratch space
-and up to an hour for the checkpoint harness alone. The script prints and
-retains the scratch directory and harness receipt for inspection.
+Carry the published binary and that independently obtained SHA-256 to Pollux.
+Use the recorded digest as the third argument:
+
+```sh
+scripts/macos-validation-local.sh "$tag" /path/to/gbrain-darwin-arm64 "$release_sha256"
+```
+
+The script compares the release copy to the trusted digest and requires a
+valid certificate-backed signature before executing it to check the version
+(#5286). Ad hoc signed releases fail validation.
+
+Pollux rebuilds both Darwin native addons with Zig and compares their bytes
+to the checked-in prebuilds. It compiles the ABI check against the Darwin SDK
+and runs the native lock, IPC, data-safety, compiled CLI persistence, and
+security-regression tests on Apple Silicon. Use a case-insensitive volume for
+the native data-safety tests. The script also checks real APFS device identity
+(#5604), runs the PGLite checkpoint harness against a store of at least 2 GiB
+(#5449), and runs the Bash 3.2 parse guard and `bun run verify` under
+`/bin/bash` (#5810). Allow several GiB of scratch space and up to an hour for
+the checkpoint harness alone. The script prints and retains the scratch
+directory and harness receipt for inspection.
 
 ### Keeping CI partitions balanced
 

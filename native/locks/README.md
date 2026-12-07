@@ -144,7 +144,11 @@ The manifest hashes every addon plus the build inputs, compiler recipe and
 toolchain metadata. Commit source, all eight regenerated binaries and the
 manifest together. Builds fix the source timestamp, macOS install name and
 Linux build ID behavior to permit byte-for-byte comparison across output
-directories. CI rebuilds each target on its platform and compares bytes.
+directories. CI rebuilds and byte-compares the Linux and Windows targets on
+their respective platforms. The [local Pollux validation
+script](../../docs/TESTING.md#local-macos-validation-on-pollux) rebuilds and
+byte-compares both Darwin targets on Apple Silicon, where it also runs the
+Darwin SDK ABI check and arm64 runtime tests.
 
 ## Runtime validation
 
