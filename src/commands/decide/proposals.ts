@@ -19,6 +19,7 @@ import { applyProposalAction, rejectProposal, type ProposalActionResult } from '
 import { listReviewProposals, reviewProposalIdsFromSweep, runReviewLanes, REVIEW_PROPOSAL_STATUSES, type ReviewLaneResult, type ReviewProposalRow } from '../../core/ai/decide/review-lane.ts';
 import { acceptReviewProposal, rejectReviewProposal, undoReviewProposal, type ReviewActionResult } from '../../core/facts/proposal-review.ts';
 import { flagValue } from '../decide.ts';
+import { readExpectedFingerprintFlag } from '../../core/facts/expected-fingerprint.ts';
 import { isConsentRefusal, printConsentRefusal, requireConsent } from '../../core/consent.ts';
 import { confirmTierCrossingAccepts, reportTrustCliError } from '../trust.ts';
 
@@ -151,7 +152,9 @@ async function actionCommand(engine: BrainEngine, action: 'accept' | 'reject' | 
   const json = args.includes('--json');
   const sweep = flagValue(args, '--all-from');
   const reviewArg = args.find((a) => /^r\d+$/i.test(a));
-  const expectedFingerprint = flagValue(args, '--expected-fingerprint');
+  let expectedFingerprint: string | undefined;
+  try { expectedFingerprint = readExpectedFingerprintFlag(args); }
+  catch (error) { console.error(`${error instanceof Error ? error.message : String(error)} Give it the fact_fingerprint from gbrain recall --json, or omit it; nothing was changed.`); return 1; }
   if (expectedFingerprint !== undefined && !(action === 'accept' && reviewArg && !sweep)) {
     console.error('--expected-fingerprint applies only to accepting one review proposal: gbrain decide proposals accept r<id> --expected-fingerprint <hex> (the fact_fingerprint from gbrain recall --json).');
     return 1;

@@ -30,6 +30,7 @@ import {
 import { trustLabel } from '../core/trust/tier.ts';
 import { reportPersistenceCliError } from './persistence-delegate.ts';
 import { writeCliError } from '../cli/cli-error.ts';
+import { readExpectedFingerprintFlag } from '../core/facts/expected-fingerprint.ts';
 
 export const TRUST_OWNER_USAGE = [
   'Usage: gbrain trust <review|confirm|release|drop|revert|explain|allow|disable|backfill|scan> [options]',
@@ -125,7 +126,7 @@ function actionInput(sub: string, args: string[]): OwnerActionInput {
   if (!ref) throw opError('invalid_params', `trust ${sub} needs a ref.`, 'Pass a ref such as f12, h4, tp7 or p:default/notes/alice-example; gbrain trust review lists them.');
   const version = flag(args, '--version');
   if (version !== undefined && !/^\d{1,18}$/.test(version)) throw opError('invalid_params', '--version takes a version id.', 'gbrain history with the page slug lists its version ids.');
-  const expected = flag(args, '--expected-fingerprint');
+  const expected = readExpectedFingerprintFlag(args);
   return { action: sub as OwnerActionInput['action'], ref, source, ...(version ? { version: Number(version) } : {}), ...(expected !== undefined ? { expected_fingerprint: expected } : {}) };
 }
 

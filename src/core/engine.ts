@@ -677,7 +677,7 @@ export interface FactListOpts {
    * unaffected.
    */
   excludeAuditRows?: boolean;
-  /** #5888: listFactsSince/listFactsBySession also select `gbrain_fact_fingerprint(fact)` as `fact_fingerprint`. */
+  /** #5888: listFactsSince/listFactsBySession/listFactsByEntity also select `gbrain_fact_fingerprint(fact)` as `fact_fingerprint`. */
   fingerprint?: boolean;
   /** #5575 read eligibility (eligibility/sql.ts): read floor, quarantined-page and needs_rederive hiding, proactive suppression. Unset for internal writers. */
   eligibility?: import('./eligibility/policy.ts').ReadEligibility;

@@ -576,10 +576,8 @@ async function runRecallOnce(
   const rollup = flags.rollup ? computeRollup(rows) : null;
 
   if (flags.json) {
-    const { readFactFingerprints } = await import('../core/facts/expected-fingerprint.ts');
-    const fingerprints = thinClient ? new Map<number, string>() : await readFactFingerprints(engine, rows, sourceId);
     const payload: Record<string, unknown> = {
-      facts: rows.map(r => factRowToJson(r, fingerprints.get(r.id))),
+      facts: rows.map(factRowToJson),
       total: rows.length,
     };
     if (rollup) payload.top_entities = rollup;
@@ -634,13 +632,13 @@ async function fetchRowsLocal(
           activeOnly: !flags.includeExpired,
           limit: flags.limit,
           grep: flags.grep ?? undefined,
-          excludeAuditRows: true,
+          excludeAuditRows: true, fingerprint: true,
         })
       : await engine.listFactsByEntity(sourceId, slug, {
           activeOnly: !flags.includeExpired,
           limit: flags.limit,
           grep: flags.grep ?? undefined,
-          excludeAuditRows: true,
+          excludeAuditRows: true, fingerprint: true,
         });
     // #4720: the bare positional is entity-first, but keyless/casual usage
     // treats it as a literal word from fact text (`gbrain recall commas`).
@@ -658,7 +656,7 @@ async function fetchRowsLocal(
         activeOnly: !flags.includeExpired,
         limit: flags.limit,
         grep: flags.entity.toLowerCase(),
-        excludeAuditRows: true,
+        excludeAuditRows: true, fingerprint: true,
       });
       if (textRows.length > 0) {
         noteEntityTextFallback(flags.entity, textRows.length);
@@ -675,14 +673,14 @@ async function fetchRowsLocal(
         activeOnly: !flags.includeExpired,
         limit: flags.limit,
         grep: flags.grep ?? undefined,
-        excludeAuditRows: true,
+        excludeAuditRows: true, fingerprint: true,
       });
     }
     return engine.listFactsBySession(sourceId, flags.sessionId, {
       activeOnly: !flags.includeExpired,
       limit: flags.limit,
       grep: flags.grep ?? undefined,
-      excludeAuditRows: true,
+      excludeAuditRows: true, fingerprint: true,
     });
   }
   if (resolvedSince) {
@@ -700,7 +698,7 @@ async function fetchRowsLocal(
       activeOnly: !flags.includeExpired,
       limit: flags.limit,
       grep: flags.grep ?? undefined,
-      excludeAuditRows: true,
+      excludeAuditRows: true, fingerprint: true,
     });
   }
   return engine.listFactsSince(sourceId, new Date(0), {
@@ -708,7 +706,7 @@ async function fetchRowsLocal(
     activeOnly: !flags.includeExpired,
     limit: flags.limit,
     grep: flags.grep ?? undefined,
-    excludeAuditRows: true,
+    excludeAuditRows: true, fingerprint: true,
   });
 }
 
@@ -870,7 +868,7 @@ function remoteFactToRow(o: Record<string, unknown>): FactRow {
   };
 }
 
-function factRowToJson(r: FactRow, fingerprint?: string): Record<string, unknown> {
+function factRowToJson(r: FactRow): Record<string, unknown> {
   return {
     id: r.id,
     fact: r.fact,
@@ -889,8 +887,8 @@ function factRowToJson(r: FactRow, fingerprint?: string): Record<string, unknown
     confidence: r.confidence,
     effective_confidence: Number(effectiveConfidence(r).toFixed(3)),
     created_at: r.created_at.toISOString(),
-    // What `gbrain forget <id> --expected-fingerprint` and the proposal accepts compare against the stored fact.
-    ...((fingerprint ?? r.fact_fingerprint) ? { fact_fingerprint: fingerprint ?? r.fact_fingerprint } : {}),
+    // What `gbrain forget <id> --expected-fingerprint` and the proposal accepts compare against the stored fact; read in the same SELECT as the text.
+    ...(r.fact_fingerprint ? { fact_fingerprint: r.fact_fingerprint } : {}),
   };
 }
 

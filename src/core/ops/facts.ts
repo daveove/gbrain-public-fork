@@ -49,7 +49,6 @@ import { activationSuppressionNotice, suppressionSummary } from '../eligibility/
 import { stampPageTrust, stampRowTrust } from '../eligibility/stamp.ts';
 import type { TrustTier } from '../trust/tier.ts';
 import { AUDIT_ROW_SOURCES } from '../facts/audit-sources.ts';
-import { readFactFingerprints } from '../facts/expected-fingerprint.ts';
 import { parseRelativeSince } from '../facts/since-parse.ts';
 import { parseQuestionParam, questionRecallNotices, rankFactsByQuestion, recallHintNotice, unlinkedNamesakes, type EntityCandidate, type QuestionRecall } from '../facts/question-recall.ts';
 
@@ -393,6 +392,8 @@ const recall: Operation = {
       visibility, excludePrivate,
       grep: grep ?? undefined,
       excludeAuditRows: true, eligibility,
+      // The fingerprint rides the same SELECT as the fact text, so a recalled fact and its fingerprint cannot come from two different states of the row.
+      fingerprint: true,
     };
 
     if (question !== null) {
@@ -570,9 +571,6 @@ const recall: Operation = {
     }
 
     const budgetPacking = recallBudgetPacking(p.budget_policy, queryText, budgetTokens, { rows, packedFacts, searchResults, packedResults }, recallResultCost(delivery));
-    // The fact_fingerprint a guarded forget / proposal accept passes back as expected_fingerprint.
-    const fingerprints = await readFactFingerprints(ctx.engine, packedFacts, sourceId);
-
     return {
       facts: await withFactDateHeaders(ctx.engine, await stampRowTrust(ctx.engine, 'facts', packedFacts.map(r => ({ // #5575 A6: + trust_tier, origin, unconfirmed
         id: r.id,
@@ -603,7 +601,8 @@ const recall: Operation = {
         // pre-v1 consumers — legacy fields are frozen byte-equal). `provenance`
         // is the protocol name for the stored source attribution.
         fact_id: String(r.id),
-        ...(fingerprints.has(r.id) ? { fact_fingerprint: fingerprints.get(r.id) } : {}),
+        // What a guarded forget / proposal accept passes back as expected_fingerprint; read with the text above. Absent for supersession rows.
+        ...(r.fact_fingerprint ? { fact_fingerprint: r.fact_fingerprint } : {}),
         provenance: r.source, ...(r.attributed_to ? { attributed_to: r.attributed_to } : {}),
         ...(ranking ? { relevance: ranking.relevance.get(r.id) } : {}),
       })), f => f.id)),

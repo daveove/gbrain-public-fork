@@ -205,7 +205,7 @@ export async function rankFactsByQuestion(ctx: OperationContext, input: Question
     const degraded: FactsDegraded | undefined = why || unembedded ? { ...(why ? { reason: why } : {}), ...(unembedded ? { unembedded } : {}) } : undefined;
     const ids = ranked.map(s => s.candidate.id);
     const raw = ids.length
-      ? await ctx.engine.executeRaw<FactRowSqlShape>('SELECT * FROM facts WHERE source_id = ANY($1::text[]) AND id = ANY($2::bigint[])', [input.factSources, ids])
+      ? await ctx.engine.executeRaw<FactRowSqlShape>('SELECT *, gbrain_fact_fingerprint(fact) AS fact_fingerprint FROM facts WHERE source_id = ANY($1::text[]) AND id = ANY($2::bigint[])', [input.factSources, ids])
       : [];
     const byId = new Map(raw.map(r => { const row = rowToFact(r); return [row.id, { ...row, embedding: null }] as const; }));
     return {

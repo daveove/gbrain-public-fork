@@ -29,6 +29,9 @@ import { configureGateway, resetGateway } from '../src/core/ai/gateway.ts';
 import { LEGACY_EMBEDDING_CONFIG } from './helpers/legacy-embedding-config.ts';
 import { withEnv } from './helpers/with-env.ts';
 import { runForget } from '../src/commands/recall.ts';
+import { runProposalsCommand } from '../src/commands/decide/proposals.ts';
+import { runTrustOwnerCommand } from '../src/commands/trust.ts';
+import type { BrainEngine } from '../src/core/engine.ts';
 
 let engine: PGLiteEngine;
 let dir: string;
@@ -299,5 +302,131 @@ describe('gbrain forget --expected-fingerprint', () => {
     const before = await state();
     expect((await cli([String(id), '--expected-fingerprint', '--json'])).out).toContain('--expected-fingerprint requires a fact fingerprint');
     expect(await state()).toBe(before);
+  });
+});
+
+/** Run a CLI entry point and return what it printed (stdout, stderr and the console). */
+async function capture(run: () => Promise<unknown>): Promise<{ out: string; result: unknown }> {
+  let out = ''; const log = console.log; const logErr = console.error; const write = process.stdout.write.bind(process.stdout); const writeErr = process.stderr.write.bind(process.stderr);
+  console.log = (...a: unknown[]) => { out += `${a.join(' ')}\n`; };
+  console.error = (...a: unknown[]) => { out += `${a.join(' ')}\n`; };
+  process.stdout.write = ((chunk: unknown) => { out += String(chunk); return true; }) as never;
+  process.stderr.write = ((chunk: unknown) => { out += String(chunk); return true; }) as never;
+  const savedExit = process.exitCode;
+  let result: unknown;
+  try { result = await withEnv({ GBRAIN_HOME: dir }, run); } finally { console.log = log; console.error = logErr; process.stdout.write = write; process.stderr.write = writeErr; process.exitCode = savedExit; }
+  return { out, result };
+}
+
+/** An engine whose `method` runs `after` once, right after it returns: the window between recall's read and the caller's forget. */
+function changedAfter(method: string, after: () => Promise<unknown>, when: (args: unknown[]) => boolean = () => true): BrainEngine {
+  let done = false;
+  return new Proxy(engine, { get(target, prop) {
+    const value = Reflect.get(target, prop, target);
+    if (prop !== method || typeof value !== 'function') return typeof value === 'function' ? value.bind(target) : value;
+    return async (...args: unknown[]) => {
+      const rows = await value.apply(target, args);
+      if (!done && when(args)) { done = true; await after(); }
+      return rows;
+    };
+  } }) as BrainEngine;
+}
+
+describe('recall binds the fingerprint to the text it returns', () => {
+  const OLD = 'Orchard Example sells widget-example parts.';
+  const NEW = 'Orchard Example sells gadget-example parts.';
+  const oldFingerprint = async () => (await engine.executeRaw<{ fp: string }>('SELECT gbrain_fact_fingerprint($1) AS fp', [OLD]))[0]!.fp;
+  const recallRacing = (method: string, id: number, p: Record<string, unknown>) =>
+    operationsByName.recall!.handler({ ...ctx(), engine: changedAfter(method, () => edit(id, NEW)) } as never, p) as Promise<Record<string, any>>;
+
+  // The fact changes after recall read its rows. The old text must come back with the old text's fingerprint, so the forget refuses.
+  test.each([
+    ['a since window', 'listFactsSince', { since: '1 hour ago' }],
+    ['no filter', 'listFactsSince', {}],
+    ['an entity', 'listFactsByEntity', { entity: 'companies/orchard-example' }],
+    ['a session', 'listFactsBySession', { session_id: 'session-example' }],
+  ] as const)('%s: a fact edited after the read keeps its old fingerprint, and a forget with it refuses stale_fingerprint', async (_label, method, params) => {
+    const id = await remember(OLD);
+    await engine.executeRaw(`UPDATE facts SET entity_slug = 'companies/orchard-example', source_session = 'session-example' WHERE id = $1`, [id]);
+    const recalled = await recallRacing(method, id, params);
+    const row = recalled.facts.find((f: { id: number }) => f.id === id);
+    expect(row.fact).toBe(OLD);
+    expect(row.fact_fingerprint).toBe(await oldFingerprint());
+    const before = await state();
+    const refused = await refusal(() => op('forget_fact', { id, expected_fingerprint: row.fact_fingerprint, request_id: randomUUID() }));
+    expect(refused).toMatchObject({ error: 'invalid_params', code: 'stale_fingerprint' });
+    expect(await state()).toBe(before);
+    expect(await active(id)).toBe(true);
+  });
+
+  test('a question-ranked recall: a fact edited after the read keeps its old fingerprint', async () => {
+    const id = await remember(OLD);
+    const racing = changedAfter('executeRaw', () => edit(id, NEW), ([sql]) => String(sql).includes('AS fact_fingerprint'));
+    const recalled = await operationsByName.recall!.handler({ ...ctx(), engine: racing } as never, { question: 'who sells widget-example parts?' }) as Record<string, any>;
+    const row = recalled.facts.find((f: { id: number }) => f.id === id);
+    expect(row.fact).toBe(OLD);
+    expect(row.fact_fingerprint).toBe(await oldFingerprint());
+    expect((await engine.executeRaw<{ fact: string }>('SELECT fact FROM facts WHERE id = $1', [id]))[0]!.fact).toBe(NEW);
+  });
+
+  test('gbrain recall --json returns the fingerprint of the fetched text, not of the row as it is later', async () => {
+    const id = await remember(OLD);
+    const { runRecall } = await import('../src/commands/recall.ts');
+    const racing = changedAfter('listFactsSince', () => edit(id, NEW));
+    const { out } = await capture(() => runRecall(racing, ['--since', '1 hour ago', '--json']));
+    const row = JSON.parse(out.slice(out.indexOf('{'))).facts.find((f: { id: number }) => f.id === id);
+    expect(row.fact).toBe(OLD);
+    expect(row.fact_fingerprint).toBe(await oldFingerprint());
+  });
+});
+
+describe('--expected-fingerprint without a value never accepts unguarded', () => {
+  async function proposal(): Promise<{ id: number; candidate: number }> {
+    const anchor = await remember('Orchard Example founded barrel-example works.');
+    const candidate = await remember('Orchard Example started barrel-example works.');
+    await op('forget', { id: String(anchor), semantic_review: false, request_id: randomUUID() });
+    const [row] = await engine.executeRaw<{ id: number }>(`INSERT INTO decide_review_proposals (kind, source_id, sweep_id, a_ref, b_ref, subject, visibility, p_action)
+      VALUES ('withdraw', 'default', 'sweep-example', $1, $2, '*', 'world', 0.97) RETURNING id`, [String(anchor), String(candidate)]);
+    return { id: Number(row!.id), candidate };
+  }
+  const accept = (id: number, ...flags: string[]) => capture(() => runProposalsCommand(engine, ['accept', `r${id}`, '--yes', ...flags]));
+
+  test.each([
+    ['the flag is last', ['--expected-fingerprint']],
+    ['another flag follows', ['--expected-fingerprint', '--json']],
+    ['the value is empty after =', ['--expected-fingerprint=']],
+  ])('decide proposals accept: %s -> refused, nothing written, proposal pending', async (_label, flags) => {
+    const { id, candidate } = await proposal();
+    const before = await state();
+    const { out, result } = await accept(id, ...flags);
+    expect(result).toBe(1);
+    expect(out).toContain('--expected-fingerprint requires a fact fingerprint');
+    expect(await state()).toBe(before);
+    expect(await active(candidate)).toBe(true);
+  });
+
+  test('decide proposals accept: the --flag=value form is read, so a stale value refuses and a current value accepts', async () => {
+    const { id, candidate } = await proposal();
+    const fingerprint = await readFingerprint(candidate);
+    await edit(candidate, 'Orchard Example started barrel-example and cask-example works.');
+    const before = await state();
+    const stale = await accept(id, `--expected-fingerprint=${fingerprint}`, '--json');
+    expect(stale.result).toBe(1);
+    expect(stale.out).toContain('stale_fingerprint');
+    expect(await state()).toBe(before);
+    const done = await accept(id, `--expected-fingerprint=${await readFingerprint(candidate)}`);
+    expect(done.result).toBe(0);
+    expect(await active(candidate)).toBe(false);
+  });
+
+  test('trust confirm: a missing value is refused before the preview, and the = form reaches the action input', async () => {
+    const seen: unknown[] = [];
+    const backend = { review: async () => ({}), explain: async () => [], preview: async (input: unknown) => { seen.push(input); throw new Error('stop after preview'); }, apply: async () => ({}) } as never;
+    const missing = await capture(() => runTrustOwnerCommand(backend, 'confirm', ['tp1', '--expected-fingerprint']));
+    expect(seen).toHaveLength(0);
+    expect(missing.out).toContain('--expected-fingerprint requires a fact fingerprint');
+    const fingerprint = 'a'.repeat(64);
+    await capture(() => runTrustOwnerCommand(backend, 'confirm', ['tp1', `--expected-fingerprint=${fingerprint}`])).catch(() => {});
+    expect(seen).toEqual([expect.objectContaining({ action: 'confirm', ref: 'tp1', expected_fingerprint: fingerprint })]);
   });
 });

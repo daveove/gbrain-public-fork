@@ -13,6 +13,7 @@ import { OperationError, verbError } from '../ops/contract.ts';
 /** The one stable code a stale fingerprint is refused with (wire `error` stays `invalid_params`, frozen by MEMORY_VERBS v1). */
 export const STALE_FINGERPRINT = 'stale_fingerprint';
 
+const EXPECTED_FINGERPRINT_FLAG = '--expected-fingerprint';
 const FINGERPRINT = /^[0-9a-f]{64}$/i;
 
 /** Syntax only. Returns the lower-case fingerprint, or undefined when the caller passed none. */
@@ -23,6 +24,22 @@ export function parseExpectedFingerprint(value: unknown): string | undefined {
       'Recall the fact and pass its fact_fingerprint unchanged, or omit expected_fingerprint.');
   }
   return value.trim().toLowerCase();
+}
+
+/**
+ * The CLI form of the guard: `--expected-fingerprint <hex>` or `--expected-fingerprint=<hex>`.
+ * Returns undefined only when the flag is absent. A flag with no value (an unquoted shell variable that
+ * expanded to nothing, or a following flag) is refused, never read as "no guard": the caller asked for protection.
+ */
+export function readExpectedFingerprintFlag(args: readonly string[]): string | undefined {
+  const at = args.findIndex(a => a === EXPECTED_FINGERPRINT_FLAG || a.startsWith(`${EXPECTED_FINGERPRINT_FLAG}=`));
+  if (at < 0) return undefined;
+  const value = args[at]!.startsWith(`${EXPECTED_FINGERPRINT_FLAG}=`) ? args[at]!.slice(EXPECTED_FINGERPRINT_FLAG.length + 1) : args[at + 1];
+  if (!value || value.startsWith('--')) {
+    throw new OperationError('invalid_params', `${EXPECTED_FINGERPRINT_FLAG} requires a fact fingerprint.`,
+      `Give ${EXPECTED_FINGERPRINT_FLAG} the fact_fingerprint that gbrain recall --json printed, or omit it; nothing was changed.`);
+  }
+  return value;
 }
 
 /** The stored fact no longer has the fingerprint the caller read. Nothing was changed. */
