@@ -127,7 +127,7 @@ jobs:
     services:
       postgres:
         # An empty image skips the service on the PGLite cell.
-        image: ${{ matrix.engine == 'postgres' && 'pgvector/pgvector:pg16' || '' }}
+        image: ${{ matrix.engine == 'postgres' && 'pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f' || '' }}
         # Loopback-only throwaway server: trust auth, so no password literal is needed.
         env:
           POSTGRES_USER: postgres

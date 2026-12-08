@@ -5,7 +5,10 @@
 # `bun run ci:local:diff` (see scripts/ci-local.sh).
 #
 # All services are pulled as `image:` (no build) so `docker compose pull`
-# refreshes everything. #4479: the bun tag is PINNED (default 1.4.3, matching
+# refreshes everything. The pgvector image is pinned by digest, as in every CI
+# workflow: the floating pg16 tag moved to pgvector 1.0.0 on 8 Dec 2026 and
+# changed HNSW scan defaults under the tests. Bump all references together
+# (test/scripts/ci-pgvector-pin.test.ts). #4479: the bun tag is PINNED (default 1.4.3, matching
 # the CI/build bun) instead of floating with `oven/bun:1` — a floating tag
 # resolved to a newer bun than the host and produced container-only behavior
 # skew during release gates. Override per-run with GBRAIN_CI_BUN_TAG (e.g.
@@ -26,7 +29,7 @@
 
 services:
   postgres-1:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -42,7 +45,7 @@ services:
       - gbrain-ci-pg-data-1:/var/lib/postgresql/data
 
   postgres-2:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -58,7 +61,7 @@ services:
       - gbrain-ci-pg-data-2:/var/lib/postgresql/data
 
   postgres-3:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -74,7 +77,7 @@ services:
       - gbrain-ci-pg-data-3:/var/lib/postgresql/data
 
   postgres-4:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres

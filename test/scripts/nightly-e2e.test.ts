@@ -98,7 +98,7 @@ describe('nightly E2E scheduling', () => {
     const job = workflow.jobs['coverage-full-e2e'];
     expect(job.if).toBe(fullProfile);
     expect(job.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2, 3, 4] } });
-    expect(job.services.postgres.image).toBe('pgvector/pgvector:pg16');
+    expect(job.services.postgres.image).toMatch(/^pgvector\/pgvector:pg16@sha256:[0-9a-f]{64}$/);
     const run = job.steps.find((step: any) => step.run === 'bash scripts/run-e2e.sh');
     expect(run.env.SHARD).toBe('${{ matrix.shard }}/4');
     expect(run.env.DATABASE_URL).toContain('/gbrain_test');
