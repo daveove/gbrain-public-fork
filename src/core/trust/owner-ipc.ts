@@ -18,6 +18,7 @@
 import type { BrainEngine } from '../engine.ts';
 import type { GBrainConfig } from '../config.ts';
 import { opError } from '../ops/contract.ts';
+import { parseExpectedFingerprint } from '../facts/expected-fingerprint.ts';
 import { trustedCliRequired } from '../ops/op-fix.ts';
 import { currentVerifiedLocalWriter } from '../persistence/identity.ts';
 import { OWNER_ACTIONS, applyOwnerAction, previewOwnerAction, type OwnerActionInput } from './owner-actions.ts';
@@ -38,7 +39,7 @@ const optString = (value: unknown, key: string): string | undefined => {
 export function parseOwnerActionInput(value: unknown): OwnerActionInput {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw bad('input must be an object.');
   const v = value as Record<string, unknown>;
-  const allowed = ['action', 'ref', 'source', 'version', 'uri_prefix', 'reason_family', 'reason'];
+  const allowed = ['action', 'ref', 'source', 'version', 'uri_prefix', 'reason_family', 'reason', 'expected_fingerprint'];
   const extra = Object.keys(v).filter(k => !allowed.includes(k));
   if (extra.length) throw bad(`Unsupported trust input keys: ${extra.join(', ')}.`);
   if (!(OWNER_ACTIONS as readonly string[]).includes(String(v.action))) throw bad(`Unknown trust action ${JSON.stringify(v.action)}.`);
@@ -47,6 +48,7 @@ export function parseOwnerActionInput(value: unknown): OwnerActionInput {
     action: v.action as OwnerActionInput['action'], ref: optString(v.ref, 'ref'), source: optString(v.source, 'source') ?? null,
     ...(v.version !== undefined ? { version: v.version as number } : {}),
     uri_prefix: optString(v.uri_prefix, 'uri_prefix') ?? null, reason_family: optString(v.reason_family, 'reason_family') ?? null, reason: optString(v.reason, 'reason') ?? null,
+    ...(v.expected_fingerprint !== undefined ? { expected_fingerprint: parseExpectedFingerprint(v.expected_fingerprint) } : {}),
   };
 }
 

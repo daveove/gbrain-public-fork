@@ -22,6 +22,7 @@ import type { BrainEngine } from '../engine.ts';
 import type { GBrainConfig } from '../config.ts';
 import type { OperationContext } from '../ops/contract.ts';
 import { opError } from '../ops/contract.ts';
+import { parseExpectedFingerprint } from '../facts/expected-fingerprint.ts';
 import type { Principal } from '../persistence/model.ts';
 import type { OwnerConfirmation } from './confirm.ts';
 import { tierRaiseFix } from './confirm.ts';
@@ -57,6 +58,8 @@ export interface OwnerActionInput {
   uri_prefix?: string | null;
   reason_family?: string | null;
   reason?: string | null;
+  /** confirm tp<id> on a forget proposal: the `fact_fingerprint` the owner read; a changed fact refuses `stale_fingerprint`. */
+  expected_fingerprint?: string;
 }
 
 export interface OwnerActionPreview {
@@ -416,6 +419,12 @@ function asPageResult(action: OwnerActionName, r: PageActionResult): OwnerAction
  * action has no confirmation (`confirmation_required`), then performs it.
  */
 export async function applyOwnerAction(engine: BrainEngine, input: OwnerActionInput, opts: OwnerApplyOptions): Promise<OwnerActionResult> {
+  const expectedFingerprint = parseExpectedFingerprint(input.expected_fingerprint);
+  // The guard is never silently ignored: refuse it where no forget proposal is accepted.
+  if (expectedFingerprint !== undefined && !(input.action === 'confirm' && input.ref && parseTrustRef(input.ref).kind === 'proposal')) {
+    throw opError('invalid_params', 'expected_fingerprint applies only to confirming a forget proposal (tp<id>); nothing was changed.',
+      'Omit expected_fingerprint, or confirm the proposal ref.');
+  }
   const preview = await previewOwnerAction(engine, input);
   if (preview.binding !== opts.binding) {
     throw opError('preview_changed', `${preview.ref} changed after you approved it; nothing was changed.`,
@@ -427,7 +436,7 @@ export async function applyOwnerAction(engine: BrainEngine, input: OwnerActionIn
   }
   const confirmation = opts.confirmation ?? { via: 'tty' as const };
   const by = opts.by ?? null;
-  const decision = { confirmation, decidedBy: by, ...(opts.config ? { config: opts.config } : {}) };
+  const decision = { confirmation, decidedBy: by, ...(opts.config ? { config: opts.config } : {}), ...(expectedFingerprint !== undefined ? { expectedFingerprint } : {}) };
   const ref = input.ref ? parseTrustRef(input.ref) : null;
   switch (input.action) {
     case 'confirm':

@@ -163,6 +163,41 @@ describe('guarded supersession', () => {
       expect(forgot.expired).toBe(true);
     }
   }), 90_000);
+
+  test('DAV-8142: expected_fingerprint refuses a stale remote forget before any owner proposal is filed, and guards the owner accept', async () => withEnv({ GBRAIN_HOME: home }, async () => {
+    for (const engine of engines) {
+      const b = await brain(engine);
+      await ownerPage(b, 'people/carol-example', 'Carol.');
+      const fact = await run(b.local, 'remember', { fact: 'Carol keeps bees', provenance: 'owner', entity: 'people/carol-example' });
+      await confirmFact(b, Number(fact.id));
+      // A text edit lowers a fact's tier; the owner confirms it again so it stays guarded.
+      const editFact = async (text: string) => {
+        await engine.transaction(tx => withCoordinatedWrite(tx, [b.sourceId], () => tx.executeRaw('UPDATE facts SET fact=$2 WHERE id=$1', [Number(fact.id), text]), TEST_WRITE_ATTRIBUTION));
+        await confirmFact(b, Number(fact.id));
+      };
+      const fingerprintOf = async () => (await engine.executeRaw<{ fp: string }>('SELECT gbrain_fact_fingerprint(fact) AS fp FROM facts WHERE id=$1', [Number(fact.id)]))[0]!.fp;
+      const stale = await fingerprintOf();
+      await editFact('Carol keeps two hives');
+      const proposalsBefore = (await listTrustProposals(engine, { sourceId: b.sourceId })).length;
+      const refused = await operationsByName.forget.handler(b.remote, { id: String(fact.id), expected_fingerprint: stale, request_id: randomUUID() }).catch(e => e) as { code: string; canonicalCode: string };
+      expect(refused.code).toBe('invalid_params');
+      expect(refused.canonicalCode).toBe('stale_fingerprint');
+      expect((await listTrustProposals(engine, { sourceId: b.sourceId })).length).toBe(proposalsBefore);
+      expect((await factRow(b, fact.id)).expired_at).toBeNull();
+      // With the current fingerprint the remote forget files the owner proposal as before.
+      const current = await fingerprintOf();
+      const needsOwner = await operationsByName.forget.handler(b.remote, { id: String(fact.id), expected_fingerprint: current, request_id: randomUUID() }).catch(e => e) as { canonicalCode: string; detail: string };
+      expect(needsOwner.canonicalCode).toBe('forget_requires_owner');
+      const ref = JSON.parse(needsOwner.detail).proposal_ref as string;
+      // The owner accept compares the fingerprint too: stale refuses and the proposal stays pending; current accepts.
+      await editFact('Carol keeps three hives');
+      const staleAccept = await decideTrustProposal(engine, parseTrustProposalRef(ref)!, 'accept', { ...owner, expectedFingerprint: current }).catch(e => e) as { canonicalCode: string };
+      expect(staleAccept.canonicalCode).toBe('stale_fingerprint');
+      expect((await factRow(b, fact.id)).expired_at).toBeNull();
+      expect((await decideTrustProposal(engine, parseTrustProposalRef(ref)!, 'accept', { ...owner, expectedFingerprint: await fingerprintOf() })).status).toBe('accepted');
+      expect((await factRow(b, fact.id)).expired_at).not.toBeNull();
+    }
+  }), 90_000);
 });
 
 describe('write gate on remember (DX-1)', () => {

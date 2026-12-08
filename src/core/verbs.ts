@@ -24,7 +24,7 @@
  */
 
 import type { Operation } from './operations.ts';
-import { WRITE_RECEIPT_SCHEMA, WRITE_REQUEST_PARAM, AGENT_CONTENT_PARAMS, CONTENT_ORIGIN_PARAM } from './persistence/params.ts';
+import { WRITE_RECEIPT_SCHEMA, WRITE_REQUEST_PARAM, AGENT_CONTENT_PARAMS, CONTENT_ORIGIN_PARAM, EXPECTED_FINGERPRINT_PARAM } from './persistence/params.ts';
 import { WRITE_ERROR_CODES } from './persistence/types.ts';
 
 /** Frozen protocol version for the MEMORY_VERBS v1 verb set. Single source of truth. */
@@ -432,6 +432,7 @@ const forget: Operation = {
     id: { type: 'string', required: true, description: 'fact_id from remember or recall.' },
     reason: { type: 'string', description: 'Audit note (default "forgotten").' },
     semantic_review: { type: 'boolean', description: 'false: skip overnight rewording review.', fullSurfaceOnly: true },
+    expected_fingerprint: { ...EXPECTED_FINGERPRINT_PARAM, fullSurfaceOnly: true },
   },
   mutating: true,
   scope: 'write',
@@ -535,6 +536,7 @@ export const RESPONSE_SCHEMAS: Record<VerbName, Record<string, unknown>> = {
           properties: {
             id: { type: 'integer', description: 'LEGACY numeric id (pre-v1 consumers). Use fact_id.' },
             fact_id: { type: 'string', description: 'Opaque protocol id — the value forget accepts.' },
+            fact_fingerprint: { type: 'string', description: 'Additive: the claim fingerprint of the stored fact. Pass it to forget as expected_fingerprint to refuse the forget (code stale_fingerprint) when the fact changed since this read.' },
             fact: { type: 'string' },
             kind: { type: 'string', enum: FACT_KINDS_RESPONSE as unknown as string[] },
             entity_slug: { type: ['string', 'null'] },

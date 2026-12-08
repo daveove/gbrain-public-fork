@@ -39,6 +39,12 @@ export const WRITE_REQUEST_PARAM: ParamDef = {
   description: 'Reuse only to retry.',
 };
 
+/** The `fact_fingerprint` recall returned: a changed fact refuses `stale_fingerprint` and nothing is written. Omit for the unguarded forget. */
+export const EXPECTED_FINGERPRINT_PARAM: ParamDef = {
+  type: 'string',
+  description: 'fact_fingerprint read; stale refuses.',
+};
+
 /** #6007: transport-only long-poll; never stored with the write or compared on replay. */
 export const WIRE_WRITE_WAIT_MAX_MS = 30_000;
 export const WRITE_WAIT_PARAM: ParamDef = {

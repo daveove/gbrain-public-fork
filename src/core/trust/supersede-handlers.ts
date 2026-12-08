@@ -27,6 +27,7 @@ import { tierRaiseFix } from './confirm.ts';
 import { queueTierProjection } from './page-write.ts';
 import { compareTrust, effectiveWriteTrust, storedTrustTier, trustRankSql, type TrustTier, type WriteTrust } from './tier.ts';
 import { privateProvenanceFilterFragment } from '../search/private-visibility.ts';
+import { assertExpectedFingerprint } from '../facts/expected-fingerprint.ts';
 
 /** I3: a write at `writer` may supersede, expire or forget a row at `target` only when it is at least as trusted. */
 export function supersessionGuarded(writer: TrustTier | null | undefined, target: unknown): boolean {
@@ -109,9 +110,12 @@ export async function forgetRequiresOwner(engine: BrainEngine, input: { sourceId
 }
 
 /** Pre-admission check for a remote forget: a guarded target becomes a `forget` proposal and the verb error. */
-export async function guardRemoteForget(engine: BrainEngine, input: { sourceId: string; factId: number; principal: Principal; reason: string | null; excludePrivate?: boolean | 'owner-only' }): Promise<void> {
-  const [fact] = await engine.executeRaw<{ trust_tier: string }>(`SELECT trust_tier FROM facts WHERE id = $1 AND source_id = $2 AND visibility = 'world'${input.excludePrivate ? ` AND ${privateProvenanceFilterFragment('facts', input.excludePrivate)}` : ''}`, [input.factId, input.sourceId]);
-  if (!fact || !supersessionGuarded('agent_written', fact.trust_tier)) return;
+export async function guardRemoteForget(engine: BrainEngine, input: { sourceId: string; factId: number; principal: Principal; reason: string | null; excludePrivate?: boolean | 'owner-only'; expectedFingerprint?: string }): Promise<void> {
+  const [fact] = await engine.executeRaw<{ trust_tier: string; fingerprint: string }>(`SELECT trust_tier, gbrain_fact_fingerprint(fact) AS fingerprint FROM facts WHERE id = $1 AND source_id = $2 AND visibility = 'world'${input.excludePrivate ? ` AND ${privateProvenanceFilterFragment('facts', input.excludePrivate)}` : ''}`, [input.factId, input.sourceId]);
+  if (!fact) return;
+  // A stale fingerprint refuses before any owner proposal is filed.
+  assertExpectedFingerprint(input.expectedFingerprint, fact.fingerprint, input.factId);
+  if (!supersessionGuarded('agent_written', fact.trust_tier)) return;
   throw await forgetRequiresOwner(engine, { ...input, factTier: storedTrustTier(fact.trust_tier), writerTier: 'agent_written' });
 }
 
@@ -291,8 +295,9 @@ registerTrustProposalHandler('forget', {
     const { submitForgetMutation } = await import('../persistence/memory-mutations.ts');
     const local = { engine, sourceId: proposal.source_id, remote: false as const, dryRun: false,
       config: ctx.config ?? ({ engine: engine.kind } as never), logger: { info() {}, warn() {}, error() {} } };
+    // A stale expected fingerprint throws here, before the proposal changes state: it stays pending.
     const outcome = await submitForgetMutation(local as never, 'forget', { id: String(proposal.target_id), request_id: crypto.randomUUID(),
-      reason: `owner accepted ${trustProposalRef(proposal.id)}` });
+      reason: `owner accepted ${trustProposalRef(proposal.id)}`, ...(ctx.expectedFingerprint !== undefined ? { expected_fingerprint: ctx.expectedFingerprint } : {}) });
     if (!await transitionTrustProposal(engine, proposal.id, 'pending', 'accepted', { decidedBy: ctx.decidedBy, after: { forget: { expired: (outcome as { expired?: unknown }).expired ?? null } } })) {
       return decisionResult(proposal, 'accept', 'refused', { reason: (await getTrustProposal(engine, proposal.id))?.status ?? 'not_found' });
     }

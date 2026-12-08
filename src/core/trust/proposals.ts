@@ -186,6 +186,8 @@ export interface TrustDecisionContext {
   confirmation: OwnerConfirmation;
   /** The owner principal recorded as the decider. */
   decidedBy?: Principal | null;
+  /** `fact_fingerprint` the owner read: a `forget` proposal's accept refuses `stale_fingerprint` when the fact changed since. */
+  expectedFingerprint?: string;
 }
 
 export interface TrustProposalHandler {
@@ -237,6 +239,10 @@ export async function decideTrustProposal(engine: BrainEngine, id: number, decis
   if (proposal.status !== want) return decisionResult(proposal, decision, 'refused', { reason: proposal.status });
   await ensureTrustProposalHandlers();
   const handler = handlers.get(proposal.action);
+  // The guard is never silently ignored: only the `forget` accept compares it.
+  if (ctx.expectedFingerprint !== undefined && !(decision === 'accept' && proposal.action === 'forget')) {
+    return decisionResult(proposal, decision, 'refused', { reason: 'expected_fingerprint_not_applicable' });
+  }
   if (decision === 'reject') return (handler?.reject ?? rejectOnly)(engine, proposal, ctx);
   if (!handler) return decisionResult(proposal, decision, 'refused', { reason: 'no_handler' });
   if (decision === 'undo') return handler.undo ? handler.undo(engine, proposal, ctx) : decisionResult(proposal, decision, 'refused', { reason: 'undo_unsupported' });

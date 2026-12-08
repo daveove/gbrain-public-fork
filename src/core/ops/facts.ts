@@ -1,7 +1,7 @@
 import { searchAnswerFeedback } from '../feedback/record.ts';
 import { parseRelationalPlan } from '../search/relational-plan.ts';
 import { loadSearchModeConfig, resolveSearchMode } from '../search/mode.ts';
-import { WRITE_REQUEST_PARAM } from '../persistence/params.ts';
+import { EXPECTED_FINGERPRINT_PARAM, WRITE_REQUEST_PARAM } from '../persistence/params.ts';
 import { parseWriteRequestId } from '../persistence/preconditions.ts';
 import { countEvidenceTokens, deliverEvidence, effectivePlan, resolveEvidencePlan, type DeliveryMeta, type EvidencePlan } from '../search/evidence-delivery.ts';
 import { withFactDateHeaders } from '../search/evidence-date.ts';
@@ -49,6 +49,7 @@ import { activationSuppressionNotice, suppressionSummary } from '../eligibility/
 import { stampPageTrust, stampRowTrust } from '../eligibility/stamp.ts';
 import type { TrustTier } from '../trust/tier.ts';
 import { AUDIT_ROW_SOURCES } from '../facts/audit-sources.ts';
+import { readFactFingerprints } from '../facts/expected-fingerprint.ts';
 import { parseRelativeSince } from '../facts/since-parse.ts';
 import { parseQuestionParam, questionRecallNotices, rankFactsByQuestion, recallHintNotice, unlinkedNamesakes, type EntityCandidate, type QuestionRecall } from '../facts/question-recall.ts';
 
@@ -569,6 +570,8 @@ const recall: Operation = {
     }
 
     const budgetPacking = recallBudgetPacking(p.budget_policy, queryText, budgetTokens, { rows, packedFacts, searchResults, packedResults }, recallResultCost(delivery));
+    // The fact_fingerprint a guarded forget / proposal accept passes back as expected_fingerprint.
+    const fingerprints = await readFactFingerprints(ctx.engine, packedFacts, sourceId);
 
     return {
       facts: await withFactDateHeaders(ctx.engine, await stampRowTrust(ctx.engine, 'facts', packedFacts.map(r => ({ // #5575 A6: + trust_tier, origin, unconfirmed
@@ -600,6 +603,7 @@ const recall: Operation = {
         // pre-v1 consumers — legacy fields are frozen byte-equal). `provenance`
         // is the protocol name for the stored source attribution.
         fact_id: String(r.id),
+        ...(fingerprints.has(r.id) ? { fact_fingerprint: fingerprints.get(r.id) } : {}),
         provenance: r.source, ...(r.attributed_to ? { attributed_to: r.attributed_to } : {}),
         ...(ranking ? { relevance: ranking.relevance.get(r.id) } : {}),
       })), f => f.id)),
@@ -1238,6 +1242,7 @@ const forget_fact: Operation = {
     request_id: WRITE_REQUEST_PARAM,
     id: { type: 'number', required: true, description: 'Fact id to forget.' },
     reason: { type: 'string', required: false, description: 'Optional reason; written to the fence row\'s context cell as "forgotten: <reason>". Default: "forgotten".' },
+    expected_fingerprint: EXPECTED_FINGERPRINT_PARAM,
   },
   mutating: true,
   scope: 'write',

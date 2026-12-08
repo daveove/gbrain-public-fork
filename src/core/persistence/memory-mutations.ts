@@ -27,6 +27,7 @@ import { isTerminal, type WriteRequest } from './model.ts';
 import { prepareMemoryMutation } from './memory-prepare.ts';
 import { retryWriteAdmission } from './admission-retry.ts';
 import { privateProvenanceFilterFragment, resolveExcludePrivatePages } from '../search/private-visibility.ts';
+import { assertExpectedFingerprint, parseExpectedFingerprint } from '../facts/expected-fingerprint.ts';
 
 export { prepareMemoryMutation } from './memory-prepare.ts';
 /** Only semantic appends without an explicit caller revision can be recomputed. */
@@ -186,7 +187,7 @@ export async function submitRememberMutation(ctx: OperationContext, params: Reco
   return response;
 }
 
-interface WithdrawalTarget { id: number; entity_slug: string | null; source_markdown_slug: string | null; expired_at: Date | null; trust_tier?: string | null; }
+interface WithdrawalTarget { id: number; entity_slug: string | null; source_markdown_slug: string | null; expired_at: Date | null; trust_tier?: string | null; fingerprint: string; }
 
 /**
  * A fact saved without an entity says nothing about whom it concerns, so its
@@ -225,9 +226,15 @@ async function refuseForgetReachingOtherCopies(tx: BrainEngine, sourceId: string
     'Keep the fact. To withdraw the claim everywhere, ask the user to forget it on the brain host.');
 }
 
-/** Withdrawal commits independently of filesystem ownership and request FIFO. */
+/**
+ * Withdrawal commits independently of filesystem ownership and request FIFO.
+ * An optional `expected_fingerprint` (the `fact_fingerprint` recall returned) is
+ * compared with the stored fact under the row lock; a mismatch refuses
+ * `stale_fingerprint` before anything is written.
+ */
 export async function submitForgetMutation(ctx: OperationContext, operation: 'forget' | 'forget_fact', params: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const sub = await submission(ctx, operation, params);
+  const expectedFingerprint = parseExpectedFingerprint(params.expected_fingerprint);
+  const sub = await submission(ctx, operation, expectedFingerprint === undefined ? params : { ...params, expected_fingerprint: expectedFingerprint });
   if (sub.prior) return withSimilarActive(ctx, operation, sub.sourceId, sub.p, writeResponse(sub.prior));
   const { p, sourceId, principal, callerIntent, requestId, clientRequestId } = sub;
   const semanticReview = p.semantic_review !== false;
@@ -238,7 +245,7 @@ export async function submitForgetMutation(ctx: OperationContext, operation: 'fo
     `No fact with id "${rawId}".`, 'Pass the fact id returned by remember or recall.');
   const excludePrivate = await resolveExcludePrivatePages(ctx.engine, ctx.remote);
   // #5575 I3: a remote caller cannot forget a fact more trusted than its own writes; the owner is asked instead.
-  if (ctx.remote !== false && Number.isSafeInteger(id) && id > 0) await guardRemoteForget(ctx.engine, { sourceId, factId: id, principal, reason, excludePrivate });
+  if (ctx.remote !== false && Number.isSafeInteger(id) && id > 0) await guardRemoteForget(ctx.engine, { sourceId, factId: id, principal, reason, excludePrivate, expectedFingerprint });
   // Retry the whole withdrawal, so source/principal guards and the connection
   // are released before backoff. Admission must not retry a nested savepoint.
   let withdrawn: WithdrawalCommit['pages'] = [];
@@ -258,10 +265,11 @@ export async function submitForgetMutation(ctx: OperationContext, operation: 'fo
       assertReplayIntent(prior, intentDigest({ operation, sourceId, slug: prior.slug, callerIntent }));
       return prior;
     }
-    const [fact] = await tx.executeRaw<WithdrawalTarget>(`SELECT id,entity_slug,source_markdown_slug,expired_at,trust_tier FROM facts
+    const [fact] = await tx.executeRaw<WithdrawalTarget>(`SELECT id,entity_slug,source_markdown_slug,expired_at,trust_tier,gbrain_fact_fingerprint(fact) AS fingerprint FROM facts
       WHERE id=$1 AND source_id=$2 AND ($3::boolean=false OR visibility='world')${excludePrivate ? ` AND ${privateProvenanceFilterFragment('facts', excludePrivate)}` : ''} FOR UPDATE`, [id, sourceId, ctx.remote !== false]);
     if (!fact) throw verbError(operation === 'forget' ? 'not_found' : 'fact_not_found',
       `No fact with id "${rawId}".`, 'Ids come from remember/recall. Recall the entity first to find the right fact.');
+    assertExpectedFingerprint(expectedFingerprint, fact.fingerprint, id);
     if (ctx.remote !== false && supersessionGuarded('agent_written', fact.trust_tier)) throw remoteForgetRaced(id);
     await refuseForgetReachingOtherCopies(tx, sourceId, fact, ctx.remote !== false, excludePrivate);
     const slug = fact.source_markdown_slug ?? fact.entity_slug ?? 'memory/unattributed';

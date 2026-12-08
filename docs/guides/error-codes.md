@@ -20,6 +20,7 @@ Under contract v1 an `error` value never changes. Where a surface sends a legacy
 | `invalid_params` | `invalid_fence` | A facts or takes fence in the page cannot be imported without dropping or guessing rows, so the page (or the file) was not written. |
 | `invalid_params` | `not_found` | The requested resource does not exist or is not visible to this caller. |
 | `page_identity_changed` | `page_not_found` | No page with that slug exists in the selected source. |
+| `invalid_params` | `stale_fingerprint` | A forget (or a forget proposal accept) was guarded with `expected_fingerprint`, and the stored fact no longer has that fingerprint (wire `invalid_params`, message prefix `stale_fingerprint:`); nothing was changed. |
 | `permission_denied` | `trusted_local_only` | The operation runs only from the trusted local CLI on the brain host; no MCP connection can call it. |
 | `unknown_operation` | `unknown_tool` | The named tool does not exist or is not callable on this connection. |
 
@@ -2928,6 +2929,14 @@ More: [docs/guides/shared-brain-skills.md#troubleshoot-leave-and-recover](../../
 | Meaning | Why | Next step | Who acts · consent | Verify | Exit | Retryable |
 |---|---|---|---|---|---|---|
 | Split unparseable. | The request itself was wrong or no longer matches the brain; nothing was changed. | Correct the request using the message above, then retry. | agent | `repeat the read that failed` | 1 | no |
+
+### stale_fingerprint
+
+<a id="stale_fingerprint"></a>
+
+| Meaning | Why | Next step | Who acts · consent | Verify | Exit | Retryable |
+|---|---|---|---|---|---|---|
+| A forget (or a forget proposal accept) was guarded with `expected_fingerprint`, and the stored fact no longer has that fingerprint (wire `invalid_params`, message prefix `stale_fingerprint:`); nothing was changed. | The caller read the fact, then the fact changed before the write. The check runs against the stored row under its lock, so the stale decision cannot land on the new text. No state is stored for it: a caller that omits `expected_fingerprint` forgets as before. | Recall the fact again, check that the withdrawal is still wanted, then retry with the new fact_fingerprint. | agent | `repeat the read that failed` | 1 | no |
 
 ### stale_unavailable
 

@@ -576,8 +576,10 @@ async function runRecallOnce(
   const rollup = flags.rollup ? computeRollup(rows) : null;
 
   if (flags.json) {
+    const { readFactFingerprints } = await import('../core/facts/expected-fingerprint.ts');
+    const fingerprints = thinClient ? new Map<number, string>() : await readFactFingerprints(engine, rows, sourceId);
     const payload: Record<string, unknown> = {
-      facts: rows.map(factRowToJson),
+      facts: rows.map(r => factRowToJson(r, fingerprints.get(r.id))),
       total: rows.length,
     };
     if (rollup) payload.top_entities = rollup;
@@ -864,10 +866,11 @@ function remoteFactToRow(o: Record<string, unknown>): FactRow {
     embedding: null,
     embedded_at: null,
     created_at: parseMaybeDate(o.created_at) ?? new Date(0),
+    ...(typeof o.fact_fingerprint === 'string' ? { fact_fingerprint: o.fact_fingerprint } : {}),
   };
 }
 
-function factRowToJson(r: FactRow): Record<string, unknown> {
+function factRowToJson(r: FactRow, fingerprint?: string): Record<string, unknown> {
   return {
     id: r.id,
     fact: r.fact,
@@ -886,15 +889,17 @@ function factRowToJson(r: FactRow): Record<string, unknown> {
     confidence: r.confidence,
     effective_confidence: Number(effectiveConfidence(r).toFixed(3)),
     created_at: r.created_at.toISOString(),
+    // What `gbrain forget <id> --expected-fingerprint` and the proposal accepts compare against the stored fact.
+    ...((fingerprint ?? r.fact_fingerprint) ? { fact_fingerprint: fingerprint ?? r.fact_fingerprint } : {}),
   };
 }
 
 export async function runForget(engine: BrainEngine | (() => Promise<BrainEngine>), args: string[]): Promise<void> {
   const purge = await import('./forget-purge.ts');
   if (purge.routesToForgetPurge(args)) return purge.runForgetPurge(engine, args);
-  const idArg = args.find(a => /^\d+$/.test(a));
+  const idArg = args.find((a, i) => /^\d+$/.test(a) && args[i - 1] !== '--expected-fingerprint');
   if (!idArg) {
-    process.stderr.write('Usage: gbrain forget <fact-id> [--reason <text>] [--source <id>] [--request-id <uuid>] [--json]\n');
+    process.stderr.write('Usage: gbrain forget <fact-id> [--reason <text>] [--source <id>] [--request-id <uuid>] [--expected-fingerprint <hex>] [--json]\n');
     process.exit(1);
   }
   const id = parseInt(idArg, 10);
@@ -906,6 +911,9 @@ export async function runForget(engine: BrainEngine | (() => Promise<BrainEngine
   if (idx >= 0 && idx + 1 < args.length) reason = args[idx + 1];
   const requestIndex = args.findIndex(arg => arg === '--request-id' || arg.startsWith('--request-id='));
   const sourceIndex = args.findIndex(arg => arg === '--source' || arg.startsWith('--source='));
+  const fingerprintIndex = args.findIndex(arg => arg === '--expected-fingerprint' || arg.startsWith('--expected-fingerprint='));
+  const fingerprintValue = fingerprintIndex < 0 ? undefined : args[fingerprintIndex].startsWith('--expected-fingerprint=')
+    ? args[fingerprintIndex].slice('--expected-fingerprint='.length) : args[fingerprintIndex + 1];
   const requestValue = requestIndex < 0 ? undefined : args[requestIndex].startsWith('--request-id=')
     ? args[requestIndex].slice('--request-id='.length) : args[requestIndex + 1];
   const sourceValue = sourceIndex < 0 ? undefined : args[sourceIndex].startsWith('--source=')
@@ -925,12 +933,17 @@ export async function runForget(engine: BrainEngine | (() => Promise<BrainEngine
       throw opError('invalid_params', '--source requires a source ID.', `Give --source the id of the source that holds fact ${id}, e.g. --source default, or omit it to use the default source.`,
         { fix: { argv: ['gbrain', 'sources', 'list', '--json'], consent: [], actor: 'agent', why: 'Lists the source ids, read-only.', requires_exclusive: false } });
     }
+    if (fingerprintIndex >= 0 && (!fingerprintValue || fingerprintValue.startsWith('--'))) {
+      throw opError('invalid_params', '--expected-fingerprint requires a fact fingerprint.',
+        `Give --expected-fingerprint the fact_fingerprint that gbrain recall --json printed for fact ${id}, or omit it.`);
+    }
     requestId = parseWriteRequestId(requestValue) ?? randomUUID();
   } catch (error) {
     if (await reportPersistenceCliError(error, json)) return;
     throw error;
   }
-  const params: Record<string, unknown> = { id: String(id), request_id: requestId, ...(reason !== undefined ? { reason } : {}) };
+  const params: Record<string, unknown> = { id: String(id), request_id: requestId, ...(reason !== undefined ? { reason } : {}),
+    ...(fingerprintValue !== undefined ? { expected_fingerprint: fingerprintValue } : {}) };
 
   // v0.33: thin-client routing. Without this, `gbrain forget <id>` on a
   // thin-client install would call the local fence helper against the empty

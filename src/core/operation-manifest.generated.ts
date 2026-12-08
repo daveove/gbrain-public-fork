@@ -204,6 +204,11 @@ export const OPERATION_MANIFEST: OperationMeta[] = [
         "type": "boolean",
         "description": "false: skip overnight rewording review.",
         "fullSurfaceOnly": true
+      },
+      "expected_fingerprint": {
+        "type": "string",
+        "description": "fact_fingerprint read; stale refuses.",
+        "fullSurfaceOnly": true
       }
     },
     "mutating": true,
@@ -5143,6 +5148,10 @@ export const OPERATION_MANIFEST: OperationMeta[] = [
         "type": "string",
         "required": false,
         "description": "Optional reason; written to the fence row's context cell as \"forgotten: <reason>\". Default: \"forgotten\"."
+      },
+      "expected_fingerprint": {
+        "type": "string",
+        "description": "fact_fingerprint read; stale refuses."
       }
     },
     "mutating": true,

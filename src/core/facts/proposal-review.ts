@@ -12,10 +12,17 @@
  * Accept claims the proposal (`pending` -> `accepting`) before acting, so a
  * concurrent reject refuses; an `accepting` proposal (a concurrent or crashed
  * accept) resumes, and only one accept records the outcome.
+ *
+ * An accept may carry `expectedFingerprint`, the `fact_fingerprint` the owner
+ * read for the affected fact. A changed fact refuses `stale_fingerprint`: the
+ * proposal stays pending, no fact changes, and nothing else is written. The
+ * check runs before the claim and again under the forget's row lock.
  */
 import { createHash } from 'node:crypto';
 import type { BrainEngine } from '../engine.ts';
 import { loadConfig } from '../config.ts';
+import { OperationError } from '../ops/contract.ts';
+import { parseExpectedFingerprint, STALE_FINGERPRINT } from './expected-fingerprint.ts';
 import {
   getReviewProposal, reviewAcceptHandler, transitionReviewProposal, type ReviewProposalRow,
 } from '../ai/decide/review-lane.ts';
@@ -52,10 +59,21 @@ async function staleReason(engine: BrainEngine, p: ReviewProposalRow): Promise<s
   return null;
 }
 
-export async function acceptReviewProposal(engine: BrainEngine, id: number): Promise<ReviewActionResult> {
+const STALE_FIX = 'Recall the affected fact again, check that the withdrawal is still wanted, then accept with the new fact_fingerprint.';
+
+export async function acceptReviewProposal(engine: BrainEngine, id: number, opts: { expectedFingerprint?: string } = {}): Promise<ReviewActionResult> {
   const ref = `r${id}`;
+  const expected = parseExpectedFingerprint(opts.expectedFingerprint);
   let p = await getReviewProposal(engine, id);
   if (!p) return { id: ref, action: 'accept', status: 'not_found' };
+  if (expected !== undefined) {
+    // Before the claim, so a refusal leaves the proposal exactly as it was.
+    if (p.kind !== 'withdraw') return { id: ref, action: 'accept', status: 'refused', reason: 'expected_fingerprint_not_applicable',
+      fix: 'Only a withdraw proposal takes expected_fingerprint; accept this one without it.' };
+    const [current] = await engine.executeRaw<{ fingerprint: string }>(
+      'SELECT gbrain_fact_fingerprint(fact) AS fingerprint FROM facts WHERE id = $1 AND source_id = $2', [Number(p.b_ref), p.source_id]);
+    if (current && current.fingerprint !== expected) return { id: ref, action: 'accept', status: 'refused', reason: STALE_FINGERPRINT, fix: STALE_FIX };
+  }
   // Claim first so a concurrent reject loses cleanly; an 'accepting' row (a concurrent or crashed accept) resumes.
   if (p.status === 'pending' && !(await transitionReviewProposal(engine, id, 'pending', 'accepting'))) p = (await getReviewProposal(engine, id))!;
   else if (p.status === 'pending') p = { ...p, status: 'accepting' };
@@ -81,11 +99,18 @@ export async function acceptReviewProposal(engine: BrainEngine, id: number): Pro
   if (stale) return finish('stale', stale);
   const { submitForgetMutation } = await import('../persistence/memory-mutations.ts');
   const { runMemoryWrite } = await import('../persistence/verb-errors.ts');
-  await runMemoryWrite(() => submitForgetMutation({
-    engine, config: loadConfig() ?? { engine: 'pglite' }, remote: false, dryRun: false, sourceId: p.source_id,
-    logger: { info: () => {}, warn: () => {}, error: () => {} },
-  } as never, 'forget', { id: p.b_ref, request_id: reviewRequestId(id), semantic_review: false,
-    reason: `paraphrase of withdrawn fact #${p.a_ref} (review r${id})` }));
+  try {
+    await runMemoryWrite(() => submitForgetMutation({
+      engine, config: loadConfig() ?? { engine: 'pglite' }, remote: false, dryRun: false, sourceId: p.source_id,
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+    } as never, 'forget', { id: p.b_ref, request_id: reviewRequestId(id), semantic_review: false,
+      reason: `paraphrase of withdrawn fact #${p.a_ref} (review r${id})`, ...(expected !== undefined ? { expected_fingerprint: expected } : {}) }));
+  } catch (error) {
+    // The fact changed between the check above and the forget's row lock: nothing was written; release the claim.
+    if (!(error instanceof OperationError) || error.canonicalCode !== STALE_FINGERPRINT) throw error;
+    await engine.executeRaw(`UPDATE decide_review_proposals SET status = 'pending', decided_at = NULL WHERE id = $1 AND status = 'accepting'`, [id]);
+    return { id: ref, action: 'accept', status: 'refused', reason: STALE_FINGERPRINT, fix: STALE_FIX };
+  }
   return finish('accepted');
 }
 

@@ -114,7 +114,7 @@ async function listCommand(engine: BrainEngine, args: string[]): Promise<number>
   return 0;
 }
 
-async function reviewActionCommand(engine: BrainEngine, action: 'accept' | 'reject' | 'undo', ids: number[], args: string[], bulk: boolean): Promise<{ results: ReviewActionResult[]; refusedForConfirmation: boolean }> {
+async function reviewActionCommand(engine: BrainEngine, action: 'accept' | 'reject' | 'undo', ids: number[], args: string[], bulk: boolean, expectedFingerprint?: string): Promise<{ results: ReviewActionResult[]; refusedForConfirmation: boolean }> {
   const results: ReviewActionResult[] = [];
   if (action === 'accept') {
     const rows = (await listReviewProposals(engine, { status: 'all' })).filter(r => ids.includes(r.id) && r.kind === 'withdraw' && r.status === 'pending');
@@ -127,7 +127,7 @@ async function reviewActionCommand(engine: BrainEngine, action: 'accept' | 'reje
           why: 'The overnight review judged each to restate a claim the user already forgot.',
           risk: 'The withdrawal ledger has no undo; a wrong acceptance hides a true fact until the user remembers a corrected wording.',
           user_message: `Withdraw ${facts} as rewordings of claims you already forgot? This cannot be undone.`,
-          argv: ['gbrain', 'decide', 'proposals', 'accept', ...(bulk ? ['--all-from', flagValue(args, '--all-from') ?? '', '--include-withdrawals'] : [`r${rows[0]!.id}`]), '--yes'],
+          argv: ['gbrain', 'decide', 'proposals', 'accept', ...(bulk ? ['--all-from', flagValue(args, '--all-from') ?? '', '--include-withdrawals'] : [`r${rows[0]!.id}`]), ...(expectedFingerprint ? ['--expected-fingerprint', expectedFingerprint] : []), '--yes'],
           args,
         });
       } catch (e) {
@@ -139,7 +139,7 @@ async function reviewActionCommand(engine: BrainEngine, action: 'accept' | 'reje
   }
   for (const id of ids) {
     try {
-      results.push(action === 'accept' ? await acceptReviewProposal(engine, id) : action === 'reject' ? await rejectReviewProposal(engine, id) : await undoReviewProposal(engine, id));
+      results.push(action === 'accept' ? await acceptReviewProposal(engine, id, { expectedFingerprint }) : action === 'reject' ? await rejectReviewProposal(engine, id) : await undoReviewProposal(engine, id));
     } catch (err) {
       results.push({ id: `r${id}`, action, status: 'refused', reason: `write_failed: ${err instanceof Error ? err.message : String(err)}` });
     }
@@ -151,8 +151,13 @@ async function actionCommand(engine: BrainEngine, action: 'accept' | 'reject' | 
   const json = args.includes('--json');
   const sweep = flagValue(args, '--all-from');
   const reviewArg = args.find((a) => /^r\d+$/i.test(a));
+  const expectedFingerprint = flagValue(args, '--expected-fingerprint');
+  if (expectedFingerprint !== undefined && !(action === 'accept' && reviewArg && !sweep)) {
+    console.error('--expected-fingerprint applies only to accepting one review proposal: gbrain decide proposals accept r<id> --expected-fingerprint <hex> (the fact_fingerprint from gbrain recall --json).');
+    return 1;
+  }
   if (reviewArg && !sweep) {
-    const { results, refusedForConfirmation } = await reviewActionCommand(engine, action, [Number(reviewArg.slice(1))], args, false);
+    const { results, refusedForConfirmation } = await reviewActionCommand(engine, action, [Number(reviewArg.slice(1))], args, false, expectedFingerprint);
     if (refusedForConfirmation) return 1;
     if (json) console.log(JSON.stringify({ action, results }, null, 2)); else for (const r of results) console.log(reviewResultLine(r));
     return results.every((r) => ['accepted', 'accepted_no_action', 'rejected', 'stale'].includes(r.status)) ? 0 : 1;
@@ -189,6 +194,6 @@ export async function runProposalsCommand(engine: BrainEngine, args: string[]): 
   const sub = args[0] ?? 'list';
   if (sub === 'list') return listCommand(engine, args.slice(1));
   if (sub === 'accept' || sub === 'reject' || sub === 'undo') return actionCommand(engine, sub, args.slice(1));
-  console.error('Usage: gbrain decide proposals list [--status <status>|all] [--json] | accept <id>|r<id> [--yes]|--all-from <sweep id> [--include-withdrawals --yes] | reject <id>|r<id>|--all-from <sweep id> | undo <id>|r<id>');
+  console.error('Usage: gbrain decide proposals list [--status <status>|all] [--json] | accept <id>|r<id> [--expected-fingerprint <hex>] [--yes]|--all-from <sweep id> [--include-withdrawals --yes] | reject <id>|r<id>|--all-from <sweep id> | undo <id>|r<id>');
   return 1;
 }

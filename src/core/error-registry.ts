@@ -440,6 +440,7 @@ export const CODES = {
   source_writeback_required: { class: 'host_only', summary: "Canonical preparation requires a source-content correction; this profile never writes repository files." },
   split_bad_ratio: { class: 'caller', summary: "Split bad ratio." },
   split_unparseable: { class: 'caller', summary: "Split unparseable." },
+  stale_fingerprint: { class: 'caller', summary: "A forget (or a forget proposal accept) was guarded with `expected_fingerprint`, and the stored fact no longer has that fingerprint (wire `invalid_params`, message prefix `stale_fingerprint:`); nothing was changed.", why: "The caller read the fact, then the fact changed before the write. The check runs against the stored row under its lock, so the stale decision cannot land on the new text. No state is stored for it: a caller that omits `expected_fingerprint` forgets as before.", legacy_error: 'invalid_params', suggestion: 'Recall the fact again, check that the withdrawal is still wanted, then retry with the new fact_fingerprint.' },
   stale_unavailable: { class: 'unavailable', summary: "No complete, current authorized shared-skills view is available; cached shared skills stay unused.", docs: 'docs/guides/shared-brain-skills.md#troubleshoot-leave-and-recover' },
   state_mismatch: { class: 'caller', summary: "Google connect credential error: state mismatch.", docs: 'docs/guides/google-connect.md#troubleshooting' },
   storage_error: { class: 'server', summary: "Reading or writing durable storage failed.",

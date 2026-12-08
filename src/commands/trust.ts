@@ -39,8 +39,10 @@ export const TRUST_OWNER_USAGE = [
   '      its exact commands.',
   '  review --accept-all (--from <source> | --kind <kind> | --since <when>)...',
   '      Accept every listed item matching the filters (at least one filter) after one typed confirmation.',
-  '  confirm <f<id>|t<id>|p:<source>/<slug>|tp<id>|h<id>> [--source <id>]',
+  '  confirm <f<id>|t<id>|p:<source>/<slug>|tp<id>|h<id>> [--source <id>] [--expected-fingerprint <hex>]',
   '      Mark it "confirmed by you" (accepts a proposal; releases a held write). Asks you to type its token.',
+  '      --expected-fingerprint (tp<id> forget proposals only): the fact_fingerprint you read; a changed fact',
+  '      refuses stale_fingerprint and the proposal stays pending.',
   '  release <h<id>>          Release a held write into memory as "confirmed by you" (asks for its token).',
   '  drop <tp<id>|h<id>>      Dismiss a proposal, or drop a held write. Nothing gains trust.',
   '  revert <tp<id>|p:<source>/<slug>> [--version <id>] [--source <id>]',
@@ -91,7 +93,7 @@ function flag(args: string[], name: string): string | undefined {
   if (value === undefined || value.startsWith('--')) throw opError('invalid_params', `${name} needs a value.`, `Pass ${name} <value>; gbrain trust --help shows the forms.`);
   return value;
 }
-const VALUE_FLAGS = ['--from', '--kind', '--since', '--source', '--version', '--uri-prefix', '--reason-family', '--reason', '--remove'];
+const VALUE_FLAGS = ['--from', '--kind', '--since', '--source', '--version', '--uri-prefix', '--reason-family', '--reason', '--remove', '--expected-fingerprint'];
 function positionals(args: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -123,7 +125,8 @@ function actionInput(sub: string, args: string[]): OwnerActionInput {
   if (!ref) throw opError('invalid_params', `trust ${sub} needs a ref.`, 'Pass a ref such as f12, h4, tp7 or p:default/notes/alice-example; gbrain trust review lists them.');
   const version = flag(args, '--version');
   if (version !== undefined && !/^\d{1,18}$/.test(version)) throw opError('invalid_params', '--version takes a version id.', 'gbrain history with the page slug lists its version ids.');
-  return { action: sub as OwnerActionInput['action'], ref, source, ...(version ? { version: Number(version) } : {}) };
+  const expected = flag(args, '--expected-fingerprint');
+  return { action: sub as OwnerActionInput['action'], ref, source, ...(version ? { version: Number(version) } : {}), ...(expected !== undefined ? { expected_fingerprint: expected } : {}) };
 }
 
 const LOCAL_CTX = { remote: false } as OperationContext;
