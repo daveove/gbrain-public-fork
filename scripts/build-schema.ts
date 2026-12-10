@@ -45,6 +45,7 @@ import { PINNED_QUESTIONS_SCHEMA_SQL } from '../src/core/questions/schema.ts';
 import { CORE_EDIT_NOTICES_SCHEMA_SQL } from '../src/core/core-memory-schema.ts';
 import { FACT_PURGE_LOOKUP_INDEX_SQL, MEMORY_PURGE_SCHEMA_SQL } from '../src/core/facts/purge-schema.ts';
 import { WRITE_GATE_SCHEMA_SQL } from '../src/core/write-gate-schema.ts';
+import { PAGE_MAINTENANCE_RECEIPTS_SCHEMA_SQL } from '../src/core/persistence/maintenance-delete-schema.ts';
 import { PAGES_NAME_LOOKUP_INDEXES } from '../src/core/page-indexes.ts';
 
 const REPO = resolve(import.meta.dir, '..');
@@ -117,6 +118,7 @@ export const FRAGMENTS: readonly Fragment[] = [
   { source: 'src/core/facts/purge-schema.ts', expr: 'FACT_PURGE_LOOKUP_INDEX_SQL', postgres: FACT_PURGE_LOOKUP_INDEX_SQL, pglite: FACT_PURGE_LOOKUP_INDEX_SQL },
   { source: 'src/core/write-gate-schema.ts', expr: 'WRITE_GATE_SCHEMA_SQL', postgres: WRITE_GATE_SCHEMA_SQL, pglite: WRITE_GATE_SCHEMA_SQL },
   { source: 'src/core/questions/schema.ts', expr: 'PINNED_QUESTIONS_SCHEMA_SQL', postgres: PINNED_QUESTIONS_SCHEMA_SQL, pglite: PINNED_QUESTIONS_SCHEMA_SQL },
+  { source: 'src/core/persistence/maintenance-delete-schema.ts', expr: 'PAGE_MAINTENANCE_RECEIPTS_SCHEMA_SQL', postgres: PAGE_MAINTENANCE_RECEIPTS_SCHEMA_SQL, pglite: PAGE_MAINTENANCE_RECEIPTS_SCHEMA_SQL },
 ];
 
 const fragmentLabel = (f: Fragment) => `${f.source} (${f.expr})`;

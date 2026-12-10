@@ -520,6 +520,23 @@ with `unbound_source`. What works:
    without activation blocks classic `gbrain sync` of that source, so never
    claim to get one refused write through.
 
+**Delete one page that has no file (maintenance delete).** A page with no
+stored source path (for example a raw page an import wrote straight to the
+database) has no file to `git rm`. To soft-delete one such page without
+changing a setting, a binding or any other source, the operator runs, on the
+brain host:
+`gbrain pages maintenance-delete <page-id> --source <id> --expected-revision <revision> --reason <text>`
+(preview with `--dry-run`). It takes one page id of one source per call, and
+the revision must be the page's current one. It writes a receipt row and a
+restore row to `page_maintenance_receipts`, in the same transaction as the soft
+delete. `gbrain pages maintenance-restore <page-id> --source <id>` undoes it
+within the 72-hour recovery window. Both commands refuse wherever the normal
+`gbrain delete` is admitted: a bound source, a brain with managed persistence,
+a connector source, a source with no checkout, PGLite outside
+`database_only_sources`, or `persistence.unbound_write=database_only`. They
+also refuse a page that has a stored source path. They are local CLI only; no
+MCP tool reaches them.
+
 **What the agent tells the user.** An agent with a shell on the brain host
 asks once, then uses path 1 itself and reads the page back. A remote agent
 (MCP) cannot write the checkout; it says: *"Your brain is in classic mode, so

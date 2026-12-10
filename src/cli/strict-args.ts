@@ -14,6 +14,7 @@
  */
 import { opError, type OperationError } from '../core/ops/contract.ts';
 import type { Action } from '../core/agent-output.ts';
+import { SOURCE_ID_RE } from '../core/source-id.ts';
 
 export const OLDER_THAN_RE = /^\d+[hd]?$/;
 
@@ -37,6 +38,7 @@ interface StrictSpec {
 const SCHEMA_FIX = { argv: ['schema', 'active', '--json'], why: 'Shows the active schema pack and where it was resolved; changes nothing.' } as const;
 const CACHE_FIX = { argv: ['cache', 'stats'], why: 'Shows the cache rows this command would touch; changes nothing.' } as const;
 const PACK = { '--pack': null } as const;
+const SOURCE_ID = { re: SOURCE_ID_RE, shape: 'a source id' } as const;
 
 export const STRICT_SUBCOMMANDS: Readonly<Record<string, StrictSpec>> = {
   'pages purge-deleted': {
@@ -48,6 +50,21 @@ export const STRICT_SUBCOMMANDS: Readonly<Record<string, StrictSpec>> = {
       '--source': 'The purge is brain-wide: it removes soft-deleted pages from every source, and per-source purge is not supported.',
       '--source-id': 'The purge is brain-wide: it removes soft-deleted pages from every source, and per-source purge is not supported.',
     },
+  },
+  // DAV-7976: one page of one unbound source per call; no pattern or bulk form.
+  'pages maintenance-delete': {
+    flags: ['--dry-run', '--json'],
+    values: { '--source': SOURCE_ID, '--expected-revision': null, '--reason': null },
+    separateValues: true,
+    maxPositionals: 1,
+    fix: { ask_user: 'Which page id, source and expected revision should the maintenance delete soft-delete, and under which approved decision?' },
+  },
+  'pages maintenance-restore': {
+    flags: ['--json'],
+    values: { '--source': SOURCE_ID },
+    separateValues: true,
+    maxPositionals: 1,
+    fix: { ask_user: 'Which page id and source should the maintenance restore bring back?' },
   },
   'cache clear': { flags: ['--yes', '-y'], values: { '--source': null }, separateValues: true, maxPositionals: 0, fix: CACHE_FIX },
   'cache prune': { maxPositionals: 0, fix: CACHE_FIX },

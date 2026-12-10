@@ -86,6 +86,32 @@ async function runPurgeDeleted(engine: BrainEngine, args: string[]): Promise<voi
   }
 }
 
+/** DAV-7976: strict `maintenance-delete <page-id> --source <id> --expected-revision <rev> --reason <text> [--dry-run] [--json]`. */
+export function parseMaintenanceArgs(sub: 'maintenance-delete' | 'maintenance-restore', args: readonly string[]): {
+  pageId: number; sourceId: string; expectedRevision: string; reason: string; dryRun: boolean; json: boolean;
+} {
+  const refusal = strictArgsRefusal('pages', [sub, ...args]);
+  if (refusal) throw refusal;
+  const value = (flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1]! : ''; };
+  const valued = new Set(['--source', '--expected-revision', '--reason']);
+  const positional = args.filter((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? ''));
+  return { pageId: /^\d+$/.test(positional[0] ?? '') ? Number(positional[0]) : NaN, sourceId: value('--source'),
+    expectedRevision: value('--expected-revision'), reason: value('--reason'), dryRun: args.includes('--dry-run'), json: args.includes('--json') };
+}
+
+async function runMaintenance(engine: BrainEngine, sub: 'maintenance-delete' | 'maintenance-restore', args: string[]): Promise<void> {
+  const parsed = parseMaintenanceArgs(sub, args);
+  const { maintenanceRestore, maintenanceSoftDelete } = await import('../core/persistence/maintenance-delete.ts');
+  const receipt = sub === 'maintenance-delete'
+    ? await maintenanceSoftDelete(engine, parsed)
+    : await maintenanceRestore(engine, parsed);
+  if (parsed.json) { console.log(JSON.stringify(receipt, null, 2)); return; }
+  const page = `page ${receipt.page_id} (${receipt.slug}) in source ${receipt.source_id}`;
+  if (receipt.status === 'dry_run') console.log(`(dry-run) Would soft-delete ${page} at revision ${receipt.revision}. Nothing was written.`);
+  else if (receipt.status === 'soft_deleted') console.log(`Soft-deleted ${page}. Receipt ${receipt.receipt_id}, restore row ${receipt.restore_id}.\nRestore within 72h: ${receipt.restore_command}`);
+  else console.log(`Restored ${page}. Restore row ${receipt.restore_id} closed.`);
+}
+
 export function printUsage(): void {
   console.log(`gbrain pages — page-level operator commands (v0.26.5)
 
@@ -102,6 +128,15 @@ Subcommands:
                                     Asks first: a TTY prompt, --yes, or exit 3 with the
                                     consent payload. Preview with --dry-run --json.
                                     Mirror of the autopilot purge phase.
+  maintenance-delete <page-id> --source <id> --expected-revision <rev> --reason <text> [--dry-run] [--json]
+                                    Soft-delete one page of an unbound source (no canonical
+                                    owner), where gbrain delete refuses owner_unavailable.
+                                    One page id per call. Writes a receipt row and a restore
+                                    row. Refuses a bound source, a managed brain, a file-backed
+                                    page and a stale revision. Changes no setting or binding.
+  maintenance-restore <page-id> --source <id> [--json]
+                                    Restore a page that maintenance-delete soft-deleted
+                                    (within the 72h recovery window); closes its restore row.
 
 Notes:
   Soft-delete a page via \`gbrain delete <slug> --force\`; restore via \`gbrain restore <slug> --force\`
@@ -118,6 +153,7 @@ export async function runPages(engine: BrainEngine, args: string[]): Promise<voi
   switch (sub) {
     case 'purge-deleted': return runPurgeDeleted(engine, args.slice(1));
     case 'purges': case 'unpurge': return (await import('./pages-purges.ts')).runPagePurges(engine, sub, args.slice(1));
+    case 'maintenance-delete': case 'maintenance-restore': return runMaintenance(engine, sub, args.slice(1));
     case undefined:
       printUsage();
       return;

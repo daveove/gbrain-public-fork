@@ -3032,3 +3032,29 @@ DO $rls$ BEGIN
   END IF;
 END $rls$;
 -- END GENERATED from src/core/questions/schema.ts (PINNED_QUESTIONS_SCHEMA_SQL)
+
+-- DAV-7976: receipt and restore rows for the source-scoped maintenance soft delete.
+-- BEGIN GENERATED from src/core/persistence/maintenance-delete-schema.ts (PAGE_MAINTENANCE_RECEIPTS_SCHEMA_SQL). Edit that file, then run: bun run build:schema
+CREATE TABLE IF NOT EXISTS page_maintenance_receipts (
+  id          BIGSERIAL PRIMARY KEY,
+  kind        TEXT NOT NULL CHECK (kind IN ('soft_delete','restore')),
+  state       TEXT NOT NULL CHECK (state IN ('committed','open','restored')),
+  source_id   TEXT NOT NULL,
+  page_id     INTEGER NOT NULL,
+  slug        TEXT NOT NULL,
+  revision    TEXT NOT NULL,
+  version_id  INTEGER,
+  receipt_id  BIGINT,
+  reason      TEXT NOT NULL,
+  actor       TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  restored_at TIMESTAMPTZ,
+  restored_by TEXT
+);
+CREATE INDEX IF NOT EXISTS page_maintenance_receipts_page_idx ON page_maintenance_receipts (source_id, page_id, kind, state);
+DO $rls$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles r WHERE pg_has_role(current_user, r.oid, 'USAGE') AND (r.rolbypassrls OR r.rolsuper)) THEN
+    ALTER TABLE page_maintenance_receipts ENABLE ROW LEVEL SECURITY;
+  END IF;
+END $rls$;
+-- END GENERATED from src/core/persistence/maintenance-delete-schema.ts (PAGE_MAINTENANCE_RECEIPTS_SCHEMA_SQL)
