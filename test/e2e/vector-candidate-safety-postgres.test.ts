@@ -29,6 +29,31 @@ import type { SearchOpts } from '../../src/core/types.ts';
     })), options); };
   }, 240_000);
 
+  /**
+   * Runs `fn` as if the server had a vector extension older than 0.8 (no
+   * iterative HNSW scans), with seqscan and sort disabled so the ANN plan is
+   * forced. The engine then sets no `hnsw.iterative_scan`, so the server default
+   * applies. pgvector 1.0.0 changed that default from `off` to iterative, so the
+   * emulation pins `off` for the session, as a real older extension behaves.
+   * On pgvector 0.8.x the pin is the default already.
+   */
+  async function withOlderExtension<T>(fn: () => Promise<T>): Promise<T> {
+    const capability = engine as unknown as { vectorIterativeScan?: Promise<boolean> };
+    const previous = capability.vectorIterativeScan;
+    capability.vectorIterativeScan = Promise.resolve(false);
+    await engine.executeRaw('SET enable_seqscan = off');
+    await engine.executeRaw('SET enable_sort = off');
+    await engine.executeRaw(`SET hnsw.iterative_scan = 'off'`);
+    try {
+      return await fn();
+    } finally {
+      capability.vectorIterativeScan = previous;
+      await engine.executeRaw('RESET enable_seqscan');
+      await engine.executeRaw('RESET enable_sort');
+      await engine.executeRaw('RESET hnsw.iterative_scan');
+    }
+  }
+
   afterAll(async () => {
     await engine?.executeRaw('DROP INDEX IF EXISTS idx_chunks_candidate_fixture');
     await engine?.executeRaw('ALTER TABLE content_chunks DROP COLUMN IF EXISTS embedding_candidate_fixture');
@@ -83,13 +108,8 @@ import type { SearchOpts } from '../../src/core/types.ts';
   }, 60_000);
 
   test('older-extension compatibility uses one explicitly exact and identically scoped fallback', async () => {
-    const capability = engine as unknown as { vectorIterativeScan?: Promise<boolean> };
-    const previous = capability.vectorIterativeScan;
     const start = statements.length;
-    capability.vectorIterativeScan = Promise.resolve(false);
-    await engine.executeRaw('SET enable_seqscan = off');
-    await engine.executeRaw('SET enable_sort = off');
-    try {
+    await withOlderExtension(async () => {
       const events: unknown[] = [];
       const hits = await engine.searchVector(candidateVector, { ...opts, onVectorPoolMeta: meta => events.push(meta) });
       expect(hits).toHaveLength(75);
@@ -99,11 +119,7 @@ import type { SearchOpts } from '../../src/core/types.ts';
       expect(exact).toHaveLength(1);
       const plan = await engine.executeRaw(`EXPLAIN (FORMAT JSON) ${exact[0].sql}`, exact[0].params);
       expect(JSON.stringify(plan)).not.toContain('idx_chunks_candidate_fixture');
-    } finally {
-      capability.vectorIterativeScan = previous;
-      await engine.executeRaw('RESET enable_seqscan');
-      await engine.executeRaw('RESET enable_sort');
-    }
+    });
   }, 60_000);
 
   test('deep offsets past ef_search 1000 remain reachable', async () => {
@@ -162,27 +178,21 @@ import type { SearchOpts } from '../../src/core/types.ts';
   });
 
   test('the exact fallback is server-cancelled at the remaining deadline and preserves ANN survivors', async () => {
-    const capability = engine as unknown as { vectorIterativeScan?: Promise<boolean> };
-    const previous = capability.vectorIterativeScan;
-    capability.vectorIterativeScan = Promise.resolve(false);
-    await engine.executeRaw('SET enable_seqscan = off');
-    await engine.executeRaw('SET enable_sort = off');
     delayExact = true;
     try {
-      const events: Array<{ reason?: string; exactFallback?: boolean }> = [];
-      const start = performance.now();
-      const hits = await engine.searchVector(candidateVector, { ...opts, onVectorPoolMeta: meta => events.push(meta) });
-      expect(performance.now() - start).toBeLessThan(15_000);
-      expect(hits.length).toBeGreaterThan(0);
-      expect(hits.length).toBeLessThan(75);
-      expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({ reason: 'deadline', exactFallback: true });
-      expect(await engine.executeRaw('SELECT 1 AS healthy')).toEqual([{ healthy: 1 }]);
+      await withOlderExtension(async () => {
+        const events: Array<{ reason?: string; exactFallback?: boolean }> = [];
+        const start = performance.now();
+        const hits = await engine.searchVector(candidateVector, { ...opts, onVectorPoolMeta: meta => events.push(meta) });
+        expect(performance.now() - start).toBeLessThan(15_000);
+        expect(hits.length).toBeGreaterThan(0);
+        expect(hits.length).toBeLessThan(75);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ reason: 'deadline', exactFallback: true });
+        expect(await engine.executeRaw('SELECT 1 AS healthy')).toEqual([{ healthy: 1 }]);
+      });
     } finally {
       delayExact = false;
-      capability.vectorIterativeScan = previous;
-      await engine.executeRaw('RESET enable_seqscan');
-      await engine.executeRaw('RESET enable_sort');
     }
   }, 30_000);
 });
