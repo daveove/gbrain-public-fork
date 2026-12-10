@@ -6,7 +6,7 @@
 # Provides what the ci:local runner container provides, per VM:
 #   - bun (pinned; BUN_VERSION, matching docker-compose.ci.yml's runner tag)
 #   - git, python3, procps, psql, jq, node, cc, timeout (test prerequisites)
-#   - SLOTS isolated pgvector/pgvector:pg16 servers, each fronted by a
+#   - SLOTS isolated pgvector/pgvector:pg16 servers (digest-pinned), each fronted by a
 #     transaction-mode PgBouncer, so every E2E slot owns its whole server just
 #     as each ci:local shard owns postgres-N (slot i: postgres on
 #     127.0.0.1:$((15432+i)), pgbouncer on 127.0.0.1:$((16432+i))), each
@@ -37,7 +37,8 @@ CHECKOUT="${CHECKOUT:-.}"
 CHECKOUT_MARKER="${CHECKOUT_MARKER:-}"
 GITLEAKS_VERSION=8.30.1
 APT_PACKAGES=(git ca-certificates python3 procps postgresql-client jq nodejs gcc libc6-dev)
-PG_IMAGE=pgvector/pgvector:pg16
+# Digest-pinned like every CI pgvector image (test/scripts/ci-pgvector-pin.test.ts).
+PG_IMAGE=pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
 PGBOUNCER_IMAGE=edoburu/pgbouncer:latest
 # Throwaway password of the loopback-only test servers (docker-compose.ci.yml uses the same).
 PG_PASSWORD=postgres

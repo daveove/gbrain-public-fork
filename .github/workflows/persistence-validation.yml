@@ -21,7 +21,7 @@ jobs:
         # included, runs both supported Bun versions (docs/TESTING.md#event-parity).
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: gbrain_test
           POSTGRES_PASSWORD: gbrain_test
@@ -63,7 +63,7 @@ jobs:
         # included, runs both supported Bun versions (docs/TESTING.md#event-parity).
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: gbrain_test
           POSTGRES_PASSWORD: gbrain_test
@@ -187,7 +187,7 @@ jobs:
         # included, runs both supported Bun versions (docs/TESTING.md#event-parity).
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: gbrain_test
           POSTGRES_PASSWORD: gbrain_test
@@ -273,7 +273,7 @@ jobs:
         # included, runs both supported Bun versions (docs/TESTING.md#event-parity).
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: gbrain_test
           POSTGRES_PASSWORD: gbrain_test
@@ -328,7 +328,7 @@ jobs:
         # included, runs both supported Bun versions (docs/TESTING.md#event-parity).
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: gbrain_test
           POSTGRES_PASSWORD: gbrain_test
@@ -407,7 +407,7 @@ jobs:
         # included, runs both supported Bun versions (docs/TESTING.md#event-parity).
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: gbrain_test
           POSTGRES_PASSWORD: gbrain_test
